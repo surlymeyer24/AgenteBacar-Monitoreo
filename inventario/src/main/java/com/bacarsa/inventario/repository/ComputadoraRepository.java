@@ -360,6 +360,43 @@ public class ComputadoraRepository {
         return documentToComputadora(doc);
     }
 
+    /** Busca fichas por un campo de identidad fuerte (bios_uuid, motherboard_serial, etc.). */
+    public List<Computadora> findByCampoIdentidad(String campo, String valor)
+            throws ExecutionException, InterruptedException {
+        if (campo == null || campo.isBlank() || valor == null || valor.isBlank()) {
+            return List.of();
+        }
+        QuerySnapshot snap = firestore.collection(collectionName)
+                .whereEqualTo(campo.trim(), valor.trim())
+                .get().get();
+        List<Computadora> result = new ArrayList<>();
+        for (QueryDocumentSnapshot doc : snap.getDocuments()) {
+            result.add(documentToComputadora(doc));
+        }
+        return result;
+    }
+
+    /** PCs de stock / depósito sin agente (candidatas a absorb / unir). */
+    public List<Computadora> findCandidatasDepositoSinAgente() throws ExecutionException, InterruptedException {
+        List<Computadora> todas = findAllSinCache();
+        List<Computadora> out = new ArrayList<>();
+        for (Computadora pc : todas) {
+            if (pc == null) {
+                continue;
+            }
+            if (Boolean.TRUE.equals(pc.getTieneAgente()) || pc.getUltimaSincronizacion() != null) {
+                continue;
+            }
+            boolean deposito = Boolean.TRUE.equals(pc.getEnDeposito())
+                    || (pc.getCodigoInterno() != null && !pc.getCodigoInterno().isBlank())
+                    || pc.getOrigenAlta() == OrigenAlta.STOCK;
+            if (deposito) {
+                out.add(pc);
+            }
+        }
+        return out;
+    }
+
     private static Map<String, Object> toMap(ImpresoraFirestore imp) {
         Map<String, Object> m = new HashMap<>();
         if (imp.getNombre() != null) m.put("nombre", imp.getNombre());

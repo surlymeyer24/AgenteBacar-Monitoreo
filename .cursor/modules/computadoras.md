@@ -37,15 +37,19 @@ Ficha de PC: alta, edición de inventario, estados operativos (asignada, depósi
 - Detalle de la PC y su API (`/api/computadoras`)
 - Migración por lotes `POST /api/computadoras/migracion-historial`
 - Llegada del primer reporte: `MatchingDeteccionService.registrarLlegadaDeReporte` y `POST /api/computadoras/reporte-agente`
+- Identidad estable: `IdentidadEquipoHelper` + `MatchingIdentidadService` en `POST /reporte-agente` (BIOS usable → placa → disco → MachineGuid → id local); hostname solo match débil; contrato en `docs/contrato-reporte-agente-identidad.md`
+- Absorb de alta manual (`perifericos_manuales` tipo computadora → `Reemplazada` / absorbido) solo desde el flujo de reporte/matching (`PerifericoManualRepository.marcarAbsorbidoPorAgente`)
+- UI de conflicto «¿Unir a ficha X?» en Conciliaciones (`OrigenConciliacion.IDENTIDAD_DUDOSA`) cuando el match es dudoso o no hay id fuerte
 
 ## Qué NO tocar
 
-- Stock manual, periféricos, lotes, celulares (`components/stock/`)
+- Pantallas/ABM de stock (`components/stock/`), lotes, celulares (salvo el absorb puntual desde matching)
 - Routers, switches, cámaras, access points, televisores, servidores, NVR, internos, tesorería
-- `ArmadoComboService`, `PerifericoManualService`, `ConciliacionStockService` (siguen escribiendo la PC por afuera)
-- El agente (C# o Python) y la descarga del instalador
+- `ArmadoComboService`, `ConciliacionStockService` (siguen escribiendo la PC por afuera)
+- Código del agente (Python AgenteBacar / instalador) en otros repos — acá solo contrato de payload + backend/UI
 - Borrar `historialEstados`
 - `inventario/public` (build de hosting)
+- Fix filtro depósito / reasignar EN_DEPOSITO (otra tarea / PR #9/#10)
 
 ## Dependencias
 

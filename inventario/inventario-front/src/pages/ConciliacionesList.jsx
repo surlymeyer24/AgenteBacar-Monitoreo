@@ -27,16 +27,28 @@ function fmtFecha(iso) {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
 }
 
+function etiquetaCandidato(item) {
+  return item.stockHostname || item.candidatoStockUuid || 'ficha';
+}
+
+function tituloSugerencia(item) {
+  if (item.origen === 'IDENTIDAD_DUDOSA') {
+    return `¿Unir a ${etiquetaCandidato(item)}?`;
+  }
+  return '¿Es la misma máquina?';
+}
+
 function SugerenciaCard({ item, onAccion, procesando }) {
+  const esIdentidad = item.origen === 'IDENTIDAD_DUDOSA';
   return (
     <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
       <div className="px-4 py-3 border-b border-slate-100 bg-slate-50 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0">
           <GitCompare className="w-4 h-4 text-indigo-600 shrink-0" />
-          <span className="font-bold text-sm text-slate-900 truncate">¿Es la misma máquina?</span>
+          <span className="font-bold text-sm text-slate-900 truncate">{tituloSugerencia(item)}</span>
         </div>
         <span className={`px-2 py-0.5 rounded-full text-xs font-bold border ${SCORE_BADGE(item.score)}`}>
-          Score {item.score}
+          {esIdentidad ? 'Identidad' : `Score ${item.score}`}
         </span>
       </div>
 
@@ -47,8 +59,10 @@ function SugerenciaCard({ item, onAccion, procesando }) {
           <div className="text-sm text-slate-600">{item.agenteResumen || '—'}</div>
         </div>
         <div className="p-4 space-y-2">
-          <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Stock declarado</div>
-          <div className="font-semibold text-slate-900">{item.stockHostname || item.candidatoStockUuid}</div>
+          <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+            {esIdentidad ? '¿Unir a esta ficha?' : 'Stock declarado'}
+          </div>
+          <div className="font-semibold text-slate-900">{etiquetaCandidato(item)}</div>
           <div className="text-sm text-slate-600">{item.stockResumen || '—'}</div>
         </div>
       </div>
@@ -73,7 +87,7 @@ function SugerenciaCard({ item, onAccion, procesando }) {
             onClick={() => onAccion('confirmar', item.id)}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50"
           >
-            <Check className="w-3.5 h-3.5" /> Confirmar
+            <Check className="w-3.5 h-3.5" /> {esIdentidad ? 'Unir' : 'Confirmar'}
           </button>
           <button
             type="button"
@@ -117,7 +131,7 @@ export default function ConciliacionesList() {
 
   async function onAccion(tipo, id) {
     if (!window.confirm(tipo === 'confirmar'
-      ? '¿Confirmar que el reporte del agente corresponde a esta PC de stock?'
+      ? '¿Unir el reporte del agente a esta ficha? Se conserva el historial y el código interno de la ficha destino.'
       : tipo === 'rechazar'
         ? '¿Rechazar esta sugerencia de vinculación?'
         : '¿Posponer esta sugerencia?')) {
@@ -144,7 +158,7 @@ export default function ConciliacionesList() {
       <ModuleHeader
         title="Conciliaciones stock ↔ agente"
         badge={`${pendientesData?.total ?? pendientes.length} pendientes`}
-        description="Sugerencias de vinculación entre baseline de stock y primer reporte del agente."
+        description="Sugerencias de vinculación (stock/baseline) y conflictos de identidad («¿Unir a PC-5 / NB-x?»)."
       />
 
       <TabsCard

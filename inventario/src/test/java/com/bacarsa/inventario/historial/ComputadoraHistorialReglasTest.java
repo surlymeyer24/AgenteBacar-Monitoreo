@@ -83,6 +83,34 @@ class ComputadoraHistorialReglasTest {
     }
 
     @Test
+    void reporteActualizaHostnameYNoPersisteBiosPlaceholder() {
+        Map<String, Object> alta = new LinkedHashMap<>();
+        alta.put("uuid", "guid-estable");
+        alta.put("hostname", "NB-VIEJO");
+        alta.put("ultima_sincronizacion", AHORA);
+        alta.put("machine_guid", "5a8f2c10-1111-4a22-8333-123456789abc");
+        EscrituraHistorial creada = ComputadoraHistorialReglas.reporteAgente(null, alta, AHORA);
+        Map<String, Object> doc = new HashMap<>(creada.campos());
+
+        Map<String, Object> rename = new LinkedHashMap<>();
+        rename.put("uuid", "guid-estable");
+        rename.put("hostname", "NB-NUEVO");
+        rename.put("bios_uuid", "00000000-0000-0000-0000-000000000000");
+        rename.put("machine_guid", "5a8f2c10-1111-4a22-8333-123456789abc");
+        rename.put("identidad_fuente", "MACHINE_GUID");
+        rename.put("ultima_sincronizacion", DESPUES);
+        EscrituraHistorial esc = ComputadoraHistorialReglas.reporteAgente(doc, rename, DESPUES);
+
+        assertEquals("NB-NUEVO", esc.campos().get("hostname"));
+        assertFalse(esc.campos().containsKey("bios_uuid"));
+        // machine_guid ya estaba en el doc: quitarIguales no lo reescribe
+        assertFalse(esc.campos().containsKey("machine_guid"));
+        assertEquals("MACHINE_GUID", esc.campos().get("identidad_fuente"));
+        assertFalse(esc.campos().containsKey("historial"));
+        assertEquals("5a8f2c10-1111-4a22-8333-123456789abc", doc.get("machine_guid"));
+    }
+
+    @Test
     void unGuardadoDeTresCamposDejaUnSoloRenglonFicha() {
         Map<String, Object> doc = docConAlta();
         Map<String, Object> cuerpo = new LinkedHashMap<>();

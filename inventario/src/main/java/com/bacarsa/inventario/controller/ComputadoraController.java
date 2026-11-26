@@ -86,15 +86,30 @@ public class ComputadoraController {
     }
 
     @PostMapping("/reporte-agente")
-    public ResponseEntity<ComputadoraDTO> reporteAgente(@RequestBody Map<String, Object> body)
+    public ResponseEntity<?> reporteAgente(@RequestBody Map<String, Object> body)
             throws ExecutionException, InterruptedException {
-        if (body == null || body.get("uuid") == null || String.valueOf(body.get("uuid")).isBlank()) {
-            return ResponseEntity.badRequest().build();
+        boolean sinUuid = body == null || body.get("uuid") == null
+                || String.valueOf(body.get("uuid")).isBlank();
+        boolean sinIdentidad = body == null
+                || (blank(body.get("bios_uuid")) && blank(body.get("biosUuid"))
+                && blank(body.get("motherboard_serial")) && blank(body.get("motherboardSerial"))
+                && blank(body.get("machine_guid")) && blank(body.get("machineGuid"))
+                && blank(body.get("agente_local_id")) && blank(body.get("agenteLocalId"))
+                && blank(body.get("disco_sistema_serial")) && blank(body.get("discoSistemaSerial")));
+        if (sinUuid && sinIdentidad) {
+            return ResponseEntity.badRequest().body(Map.of("error", "uuid o identidad fuerte requerida"));
         }
-        String uuid = String.valueOf(body.get("uuid")).trim();
-        historialService.registrarReporteAgente(body);
-        ComputadoraDTO dto = computadoraService.getByUuid(uuid);
-        return dto == null ? ResponseEntity.notFound().build() : ResponseEntity.ok(dto);
+        com.bacarsa.inventario.dto.ReporteAgenteResultadoDTO resultado = historialService.registrarReporteAgente(body);
+        ComputadoraDTO dto = computadoraService.getByUuid(resultado.getUuid());
+        resultado.setComputadora(dto);
+        if ("CONFLICTO".equals(resultado.getDecision())) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.CONFLICT).body(resultado);
+        }
+        return dto == null ? ResponseEntity.notFound().build() : ResponseEntity.ok(resultado);
+    }
+
+    private static boolean blank(Object v) {
+        return v == null || String.valueOf(v).trim().isEmpty();
     }
 
     @PostMapping("/migracion-historial")

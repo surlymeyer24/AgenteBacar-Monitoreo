@@ -67,7 +67,17 @@ public final class ComputadoraHistorialReglas {
             "windows_version_detallada",
             "usuarios",
             "sistema_operativo",
-            "arquitectura");
+            "arquitectura",
+            "hostname",
+            "bios_uuid",
+            "motherboard_serial",
+            "serial_equipo",
+            "machine_guid",
+            "disco_sistema_serial",
+            "agente_local_id",
+            "identidad_fuente",
+            "agente_uuid",
+            "mac_principal");
 
     private ComputadoraHistorialReglas() {
     }
@@ -628,6 +638,12 @@ public final class ComputadoraHistorialReglas {
     private static void aplicarAgente(Map<String, Object> destino, Map<String, Object> agente, boolean alta) {
         for (String clave : CAMPOS_AGENTE) {
             if (!agente.containsKey(clave) || agente.get(clave) == null) {
+                continue;
+            }
+            // Nunca persistir BIOS inventado / placeholder desde el servidor ni del payload.
+            if ("bios_uuid".equals(clave)
+                    && !com.bacarsa.inventario.util.IdentidadEquipoHelper.esBiosUuidUsable(
+                            String.valueOf(agente.get(clave)))) {
                 continue;
             }
             if (!alta && ("sistema_operativo".equals(clave) || "arquitectura".equals(clave))) {
