@@ -167,10 +167,11 @@ public class StockUnidadesService {
         dto.setMarca(ficha.getMarca() != null ? ficha.getMarca() : "");
         dto.setModelo(ficha.getModelo() != null ? ficha.getModelo() : "");
         dto.setSerieOImei(ficha.getSerieOImei() != null ? ficha.getSerieOImei() : "");
-        dto.setCondicion(ficha.getCondicion() != null ? ficha.getCondicion() : "USADA");
-        dto.setEstadoDeposito(ficha.getEstado() != null ? ficha.getEstado() : "EN_DEPOSITO");
+        dto.setCondicion(NormalizadorValoresStock.condicion(ficha.getCondicion()));
+        dto.setEstadoDeposito(NormalizadorValoresStock.estado(ficha.getEstado()));
         dto.setFechaIngreso(ficha.getCreatedAt() != null ? ficha.getCreatedAt().toString() : "");
-        dto.setUbicacion(ficha.getUbicacion() != null ? ficha.getUbicacion() : "");
+        dto.setUbicacion(NormalizadorValoresStock.ubicacionCodigo(
+                ficha.getUbicacion() != null ? ficha.getUbicacion() : ""));
         dto.setCantidad(ficha.getCantidad() != null ? ficha.getCantidad() : 1);
         dto.setLoteOrigen(ficha.getLoteOrigen());
         dto.setComentarios(ficha.getNotas() != null ? ficha.getNotas() : "");

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, AlertCircle, PlusCircle, Edit3, Trash2, UserCheck, CornerDownLeft, User, Building2 } from 'lucide-react';
 import {
@@ -10,7 +10,12 @@ import {
 } from '../../api/stockApi';
 import { useStockInvalidation } from '../../hooks/useStockInvalidation';
 import { labelTipoStock } from '../../constants/tiposStock';
-import { useCatalogo, opcionesCatalogo, opcionesEnumCatalogo } from '../../hooks/useCatalogo';
+import {
+  useCatalogo,
+  opcionesCatalogo,
+  opcionesEnumCatalogo,
+  resolverCodigoCatalogo,
+} from '../../hooks/useCatalogo';
 import {
   UBICACIONES_COMPUTADORA,
   UBICACIONES_COMPUTADORA_LABELS,
@@ -277,35 +282,63 @@ export function ModalEditar({ open, unidad, onClose }) {
     comentarios: '',
     cantidad: 1,
   });
+  const inicialRef = useRef(null);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
   const { invalidarUnidades } = useStockInvalidation();
   const ubicOpciones = opcionesCatalogo(ubicStockItems, form.ubicacion);
 
   useEffect(() => {
-    if (unidad) {
-      setForm({
-        marca: unidad.marca || '',
-        modelo: unidad.modelo || '',
-        serieOImei: unidad.serieOImei || '',
-        condicion: unidad.condicion || 'Usado',
-        ubicacion: unidad.ubicacion || UBICACION_STOCK_DEFAULT,
-        notas: unidad.notas || '',
-        comentarios: unidad.comentarios || '',
-        cantidad: unidad.cantidad || 1,
-      });
-      setError('');
-    }
+    if (!unidad) return;
+    const ubicacion = resolverCodigoCatalogo(ubicStockItems, unidad.ubicacion) || unidad.ubicacion || UBICACION_STOCK_DEFAULT;
+    const inicial = {
+      marca: unidad.marca || '',
+      modelo: unidad.modelo || '',
+      serieOImei: unidad.serieOImei || '',
+      condicion: unidad.condicion || '',
+      ubicacion,
+      notas: unidad.notas || '',
+      comentarios: unidad.comentarios || '',
+      cantidad: unidad.cantidad || 1,
+    };
+    setForm(inicial);
+    inicialRef.current = { ...inicial };
+    setError('');
   }, [unidad]);
+
+  // Re-resolver ubicación cuando carga el catálogo (DEPOSITO → deposito, etc.)
+  useEffect(() => {
+    if (!unidad || !ubicStockItems?.length) return;
+    const resolved = resolverCodigoCatalogo(ubicStockItems, unidad.ubicacion);
+    if (!resolved) return;
+    setForm((prev) => {
+      if (prev.ubicacion === resolved) return prev;
+      return { ...prev, ubicacion: resolved };
+    });
+    if (inicialRef.current) {
+      inicialRef.current = { ...inicialRef.current, ubicacion: resolved };
+    }
+  }, [ubicStockItems, unidad]);
 
   if (!open || !unidad) return null;
 
   async function handleSubmit(e) {
     e.preventDefault();
+    const inicial = inicialRef.current || {};
+    const diff = {};
+    for (const key of Object.keys(form)) {
+      if (form[key] !== inicial[key]) {
+        diff[key] = form[key];
+      }
+    }
+    if (Object.keys(diff).length === 0) {
+      onClose();
+      return;
+    }
     setGuardando(true);
     setError('');
     try {
-      await modificarUnidadStock(unidad.codigo, form);
+      await modificarUnidadStock(unidad.codigo, diff);
       await invalidarUnidades();
       onClose();
     } catch (err) {
@@ -397,6 +430,7 @@ export function ModalEditar({ open, unidad, onClose }) {
                   onChange={(e) => setForm({ ...form, condicion: e.target.value })}
                   className={inputClass}
                 >
+                  <option value="">—</option>
                   {CONDICIONES.map((c) => (
                     <option key={c} value={c}>
                       {c}

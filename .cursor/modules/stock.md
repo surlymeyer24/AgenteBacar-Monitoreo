@@ -49,18 +49,30 @@ Fuera de esta lista, para no tocarlos: `Nvr`, `Servidor`, `InternoIp`, `MaquinaT
 - `inventario/inventario-front/src/constants/catalogosConfig.js` — entrada `ubicaciones_stock`.
 - `inventario/src/main/java/.../bootstrap/CatalogoBootstrapRunner.java` — seed `ubicaciones_stock` (`deposito`).
 - `StockAbmService.alta` — no crear en `stock_fichas` si la colección está vacía (mismo freno que ComputadoraService).
-- `inventario/inventario-front/src/hooks/useCatalogo.js` — fallback de `tipos_stock` si la API falla.
+- `inventario/inventario-front/src/hooks/useCatalogo.js` — fallback de `tipos_stock` si la API falla; `resolverCodigoCatalogo` / `opcionesCatalogo` (opción extra con value exacto).
 - `inventario/inventario-front/src/constants/tiposStock.js` — solo como fallback / labels; no es la fuente del select de alta.
+
+## Qué tocar (fix auditoría 2026-11-27 — ubicación / normalización)
+
+- `NormalizadorValoresStock` + test; aplicar en `FichaLectura.aDto` y `StockUnidadesService.aDto(StockFicha)`.
+- `StockAbmService.modificar`: PCs → `ubicacion_stock` (no enum `ubicacion`); stock_fichas comentarios↔notas.
+- `ProyeccionStock.desdeComputadora`: preferir `ubicacionStock`.
+- Front: `StockModals.jsx` (diff en ModalEditar), `useCatalogo.js`, `DepositoTab.jsx` (label ubicación; estado ya normalizado en DTO).
+- P-opc autorizado: en `ComputadoraRepository.documentToComputadora`, tolerancia si `ubicacion` no es enum válido (no reemplazar toda la PC).
+- Docs: `docs/auditorias/`, `docs/planes/2026-11-27-fix-stock.md`, bloque post-auditoría en `docs/pendientes.md`.
 
 ## Qué NO tocar
 
-- Resto de pantallas fuera de StockModals para este fix; bajas, asignaciones, combos, importación, exportación.
+- `StockAsignacionesService`, branch/PR fix depósito (reasignar-desde-deposito / PR #9/#10).
+- Branch/feat `stock-spec` (spec obligatoria).
+- Bajas, combos, importación, exportación (salvo lo listado arriba).
 - Historial de computadoras y la rama `feature/computadoras-historial`.
-- El checkout `D:\Desarrollo\MiniAgente-Inventario` (está sucio). Todo el trabajo va en este worktree.
+- `inventario/public/assets` (build).
 - NVR, servidores, internos IP, máquinas de tesorería, monitores anidados del agente.
 - Métodos `set(entidad)` que reescriben el documento. El backfill no los usa.
-- `firestore.rules`, secretos, CI, deploy, `README`.
+- `firestore.rules`, secretos, CI, deploy, `README` (salvo pendientes/auditoría/plan).
 - Colecciones y contratos del agente.
+- Migración masiva de datos en Firestore prod.
 
 ## Dependencias
 
@@ -76,9 +88,11 @@ Este módulo es usado por: nadie todavía. Stock 2 y Stock 4 quedan fuera.
 - `POST /api/stock/unidades/{codigo}/baja` → `StockController.baja` → `StockAbmService.darDeBaja` (baja con motivo obligatorio, estado BAJA y registro en historial)
 - Backfill interno: `CodigoInternoBackfillRunner` al arrancar (`app.stock.codigo-interno.backfill`, default activo) → `StockUnidadesService.backfill` → `CodigoInternoBackfill`
 - Proyección: `ProyeccionStock`, ficha `FichaLectura`, DTO `UnidadStockDTO`
+- Normalización lectura: `NormalizadorValoresStock` (estado/condición/ubicación) en `FichaLectura.aDto` y `StockUnidadesService.aDto(StockFicha)`
 - DTOs ABM: `AltaUnidadStockDTO`, `ModificarUnidadStockDTO`, `BajaUnidadStockDTO`
 - Merge de un campo / parcial: `actualizar(id, campos)` con `SetOptions.merge()` en los 8 repositorios (en computadoras `aplicarHistorial` y `mergeUpdates`)
-- Tests: `StockProyeccionTest`, `StockUnidadesServiceTest`, `StockAbmServiceTest` (en memoria, sin emulador)
+- PC desde Stock: `ubicacion_stock` (no enum `ubicacion`); lectura tolerante en `ComputadoraRepository.documentToComputadora` si el enum es inválido
+- Tests: `NormalizadorValoresStockTest`, `StockProyeccionTest`, `StockUnidadesServiceTest`, `StockAbmServiceTest`, `StockFichaDirectaServiceTest` (en memoria, sin emulador)
 
 ## Notas
 
