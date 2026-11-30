@@ -1,31 +1,45 @@
 package com.bacarsa.inventario.services;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import com.bacarsa.inventario.dto.MigracionHistorialResultDTO;
+import com.bacarsa.inventario.dto.ReporteAgenteResultadoDTO;
 import com.bacarsa.inventario.historial.ActorHistorial;
 import com.bacarsa.inventario.historial.ComputadoraHistorialReglas;
 import com.bacarsa.inventario.historial.EscrituraHistorial;
+import com.bacarsa.inventario.models.Computadora;
+import com.bacarsa.inventario.models.PerifericoManual;
 import com.bacarsa.inventario.models.Usuario;
 import com.bacarsa.inventario.repository.ComputadoraRepository;
 import com.bacarsa.inventario.repository.UsuarioRepository;
+import com.bacarsa.inventario.services.MatchingIdentidadService.Decision;
+import com.bacarsa.inventario.services.MatchingIdentidadService.ResolucionIdentidad;
+import com.bacarsa.inventario.util.IdentidadEquipoHelper;
 import com.google.cloud.Timestamp;
 
 @Service
 public class ComputadoraHistorialService {
 
+    private static final Logger log = LoggerFactory.getLogger(ComputadoraHistorialService.class);
+
     private final ComputadoraRepository computadoraRepository;
     private final UsuarioRepository usuarioRepository;
+    private final MatchingIdentidadService matchingIdentidadService;
 
     public ComputadoraHistorialService(ComputadoraRepository computadoraRepository,
-            UsuarioRepository usuarioRepository) {
+            UsuarioRepository usuarioRepository,
+            MatchingIdentidadService matchingIdentidadService) {
         this.computadoraRepository = computadoraRepository;
         this.usuarioRepository = usuarioRepository;
+        this.matchingIdentidadService = matchingIdentidadService;
     }
 
     public void altaManual(String uuid, Map<String, Object> cuerpo, String motivo, String uid)
@@ -54,19 +68,87 @@ public class ComputadoraHistorialService {
     }
 
     /**
-     * Reporte del agente. Si el uuid no existe, crea la ficha y ALTA_AUTOMATICA.
-     * Si existe, no hay segunda alta y los campos del agente no suman renglón.
+     * Reporte del agente con cascada de identidad.
+     * Si matchea ficha existente → actualiza esa (no crea otra).
+     * Si absorb manual → actualiza/crea target y marca manual REEMPLAZADA.
+     * Si conflicto → alta del reporte + sugerencia UI «¿Unir a…?».
      */
-    public void registrarReporteAgente(Map<String, Object> camposAgente)
+    public ReporteAgenteResultadoDTO registrarReporteAgente(Map<String, Object> camposAgente)
             throws ExecutionException, InterruptedException {
         Object uuidRaw = camposAgente == null ? null : camposAgente.get("uuid");
-        String uuid = uuidRaw == null ? "" : String.valueOf(uuidRaw).trim();
-        if (uuid.isEmpty()) {
-            throw new IllegalArgumentException("El reporte no tiene uuid");
+        String uuidPayload = uuidRaw == null ? "" : String.valueOf(uuidRaw).trim();
+        if (uuidPayload.isEmpty()) {
+            // Permitir reporte sin uuid solo si hay id fuerte en cascada
+            var previa = IdentidadEquipoHelper.resolver(camposAgente);
+            if (!previa.fuerte() || previa.valor() == null) {
+                throw new IllegalArgumentException("El reporte no tiene uuid");
+            }
+            uuidPayload = previa.valor();
         }
-        Map<String, Object> campos = traducirReporte(camposAgente);
-        computadoraRepository.aplicarHistorial(uuid,
+
+        Map<String, Object> camposBase = traducirReporte(camposAgente);
+        if (!camposBase.containsKey("uuid")) {
+            camposBase.put("uuid", uuidPayload);
+        }
+
+        ResolucionIdentidad resolucion = matchingIdentidadService.resolver(camposAgente);
+        Map<String, Object> campos = MatchingIdentidadService.enriquecerCamposAgente(camposBase, resolucion.identidad());
+        // Conservar uuid del agente como agente_uuid / agente_local_id si el target es otra ficha
+        if (resolucion.targetUuid() != null && !resolucion.targetUuid().equals(uuidPayload)) {
+            campos.put("agente_uuid", uuidPayload);
+            if (campos.get("agente_local_id") == null) {
+                campos.put("agente_local_id", uuidPayload);
+            }
+        }
+
+        String targetUuid = resolucion.targetUuid() != null ? resolucion.targetUuid() : uuidPayload;
+        Decision decision = resolucion.decision();
+
+        if (decision == Decision.ABSORBER_MANUAL) {
+            asegurarFichaParaAbsorb(targetUuid, campos, resolucion);
+            computadoraRepository.aplicarHistorial(targetUuid,
+                    (doc, ahora) -> ComputadoraHistorialReglas.reporteAgente(doc, campos, ahora));
+            String host = resolucion.identidad().hostname() != null
+                    ? resolucion.identidad().hostname()
+                    : texto(campos.get("hostname"));
+            matchingIdentidadService.absorberManualSiCorresponde(resolucion, targetUuid, host);
+            // Si el manual traía codigo_interno y la ficha no, copiarlo
+            copiarCodigoDesdeManual(resolucion, targetUuid);
+            log.info("reporte absorbido target={} fuente={}", targetUuid, resolucion.identidad().fuente());
+            return resultado("ABSORBIDA_MANUAL", targetUuid, resolucion, null, null);
+        }
+
+        if (decision == Decision.ACTUALIZAR_EXISTENTE) {
+            computadoraRepository.aplicarHistorial(targetUuid,
+                    (doc, ahora) -> ComputadoraHistorialReglas.reporteAgente(doc, campos, ahora));
+            log.info("reporte actualiza existente target={} fuente={}", targetUuid, resolucion.identidad().fuente());
+            return resultado("ACTUALIZADA", targetUuid, resolucion, null, null);
+        }
+
+        if (decision == Decision.CONFLICTO) {
+            // Alta del lado agente para no perder el reporte; UI decide unir
+            String altaUuid = uuidPayload;
+            campos.put("uuid", altaUuid);
+            computadoraRepository.aplicarHistorial(altaUuid,
+                    (doc, ahora) -> ComputadoraHistorialReglas.reporteAgente(doc, campos, ahora));
+            String conciliacionId = matchingIdentidadService.registrarConflicto(resolucion, altaUuid);
+            List<ReporteAgenteResultadoDTO.CandidatoUnirDTO> candidatos = new ArrayList<>();
+            for (Computadora c : resolucion.candidatosPc()) {
+                candidatos.add(MatchingIdentidadService.aCandidato(c, resolucion.motivo()));
+            }
+            for (PerifericoManual m : resolucion.candidatosManual()) {
+                candidatos.add(MatchingIdentidadService.aCandidatoManual(m, resolucion.motivo()));
+            }
+            log.warn("reporte CONFLICTO altaUuid={} conciliacionId={} candidatos={}",
+                    altaUuid, conciliacionId, candidatos.size());
+            return resultado("CONFLICTO", altaUuid, resolucion, conciliacionId, candidatos);
+        }
+
+        // ALTA_NUEVA
+        computadoraRepository.aplicarHistorial(targetUuid,
                 (doc, ahora) -> ComputadoraHistorialReglas.reporteAgente(doc, campos, ahora));
+        log.info("reporte ALTA_NUEVA uuid={} fuente={}", targetUuid, resolucion.identidad().fuente());
+        return resultado("ALTA_NUEVA", targetUuid, resolucion, null, null);
     }
 
     /**
@@ -110,6 +192,62 @@ public class ComputadoraHistorialService {
         return escribio[0];
     }
 
+    private void asegurarFichaParaAbsorb(String targetUuid, Map<String, Object> campos, ResolucionIdentidad resolucion)
+            throws ExecutionException, InterruptedException {
+        Computadora existente = computadoraRepository.findByUuid(targetUuid);
+        if (existente != null) {
+            return;
+        }
+        // Target es id de manual sin PC aún: crear ficha con ese uuid y codigo del manual
+        Map<String, Object> alta = new LinkedHashMap<>(campos);
+        alta.put("uuid", targetUuid);
+        if (resolucion.candidatosManual() != null && !resolucion.candidatosManual().isEmpty()) {
+            PerifericoManual m = resolucion.candidatosManual().get(0);
+            if (m.getCodigoInterno() != null && !m.getCodigoInterno().isBlank()) {
+                alta.put("codigo_interno", m.getCodigoInterno().trim());
+            }
+            if (m.getNumeroSerie() != null && alta.get("serial_equipo") == null) {
+                alta.put("serial_equipo", m.getNumeroSerie());
+            }
+        }
+        computadoraRepository.aplicarHistorial(targetUuid,
+                (doc, ahora) -> ComputadoraHistorialReglas.reporteAgente(doc, alta, ahora));
+    }
+
+    private void copiarCodigoDesdeManual(ResolucionIdentidad resolucion, String targetUuid)
+            throws ExecutionException, InterruptedException {
+        if (resolucion.candidatosManual() == null || resolucion.candidatosManual().isEmpty()) {
+            return;
+        }
+        PerifericoManual m = resolucion.candidatosManual().get(0);
+        if (m.getCodigoInterno() == null || m.getCodigoInterno().isBlank()) {
+            return;
+        }
+        Computadora pc = computadoraRepository.findByUuid(targetUuid);
+        if (pc != null && (pc.getCodigoInterno() == null || pc.getCodigoInterno().isBlank())) {
+            Map<String, Object> upd = new LinkedHashMap<>();
+            upd.put("codigo_interno", m.getCodigoInterno().trim());
+            computadoraRepository.mergeUpdates(targetUuid, upd);
+        }
+    }
+
+    private ReporteAgenteResultadoDTO resultado(String decision, String uuid, ResolucionIdentidad resolucion,
+            String conciliacionId, List<ReporteAgenteResultadoDTO.CandidatoUnirDTO> candidatos)
+            throws ExecutionException, InterruptedException {
+        Computadora pc = computadoraRepository.findByUuid(uuid);
+        return ReporteAgenteResultadoDTO.builder()
+                .decision(decision)
+                .uuid(uuid)
+                .codigoInterno(pc != null ? pc.getCodigoInterno() : null)
+                .identidadFuente(resolucion.identidad().fuente() != null
+                        ? resolucion.identidad().fuente().name() : null)
+                .identidadFuerte(resolucion.identidad().fuerte())
+                .conciliacionId(conciliacionId)
+                .candidatosUnir(candidatos != null ? candidatos : List.of())
+                .mensaje(resolucion.motivo())
+                .build();
+    }
+
     private ActorHistorial actorDe(String uid) throws ExecutionException, InterruptedException {
         if (uid == null || uid.isBlank()) {
             throw new IllegalArgumentException("No hay usuario de Firebase en la sesión");
@@ -148,6 +286,23 @@ public class ComputadoraHistorialService {
         copiar(out, cuerpo, "discos", "discos");
         copiar(out, cuerpo, "modulosRam", "modulos_ram");
         copiar(out, cuerpo, "modulos_ram", "modulos_ram");
+        // Identidad (contrato agente)
+        copiar(out, cuerpo, "biosUuid", "bios_uuid");
+        copiar(out, cuerpo, "bios_uuid", "bios_uuid");
+        copiar(out, cuerpo, "motherboardSerial", "motherboard_serial");
+        copiar(out, cuerpo, "motherboard_serial", "motherboard_serial");
+        copiar(out, cuerpo, "serialEquipo", "serial_equipo");
+        copiar(out, cuerpo, "serial_equipo", "serial_equipo");
+        copiar(out, cuerpo, "machineGuid", "machine_guid");
+        copiar(out, cuerpo, "machine_guid", "machine_guid");
+        copiar(out, cuerpo, "discoSistemaSerial", "disco_sistema_serial");
+        copiar(out, cuerpo, "disco_sistema_serial", "disco_sistema_serial");
+        copiar(out, cuerpo, "agenteLocalId", "agente_local_id");
+        copiar(out, cuerpo, "agente_local_id", "agente_local_id");
+        copiar(out, cuerpo, "macPrincipal", "mac_principal");
+        copiar(out, cuerpo, "mac_principal", "mac_principal");
+        copiar(out, cuerpo, "marca", "marca");
+        copiar(out, cuerpo, "modelo", "modelo");
         Object sync = out.get("ultima_sincronizacion");
         if (sync instanceof String s && !s.isBlank()) {
             try {
@@ -163,5 +318,13 @@ public class ComputadoraHistorialService {
         if (origen != null && origen.containsKey(desde) && origen.get(desde) != null) {
             destino.put(hacia, origen.get(desde));
         }
+    }
+
+    private static String texto(Object v) {
+        if (v == null) {
+            return null;
+        }
+        String s = String.valueOf(v).trim();
+        return s.isEmpty() ? null : s;
     }
 }

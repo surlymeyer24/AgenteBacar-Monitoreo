@@ -142,6 +142,31 @@ public class PerifericoManualRepository {
         firestore.collection(collectionName).document(id).update(updates).get();
     }
 
+    /**
+     * Marca un alta manual de PC como absorbida por el reporte del agente.
+     * Sale del depósito (ya no cuenta como unidad libre).
+     */
+    @CacheEvict(value = "perifericosManuales", allEntries = true)
+    public void marcarAbsorbidoPorAgente(String id, String computadoraUuid, String hostname)
+            throws ExecutionException, InterruptedException {
+        if (id == null || id.isBlank() || computadoraUuid == null || computadoraUuid.isBlank()) {
+            throw new IllegalArgumentException("id y computadoraUuid son obligatorios para absorber");
+        }
+        Map<String, Object> updates = new HashMap<>();
+        updates.put("computadora_uuid", computadoraUuid.trim());
+        if (hostname != null && !hostname.isBlank()) {
+            updates.put("computadora_hostname", hostname.trim());
+        }
+        updates.put("absorbido", true);
+        updates.put("absorbido_por_uuid", computadoraUuid.trim());
+        Map<String, Object> estado = new HashMap<>();
+        estado.put("nombre", "Reemplazada");
+        estado.put("descripcion", "Alta manual absorbida por reporte del agente");
+        updates.put("estadoActual", estado);
+        updates.put("cantidad", 0);
+        firestore.collection(collectionName).document(id).set(updates, SetOptions.merge()).get();
+    }
+
     @CacheEvict(value = "perifericosManuales", allEntries = true)
     public void limpiarAsignacion(String id, String ubicacionDeposito)
             throws ExecutionException, InterruptedException {

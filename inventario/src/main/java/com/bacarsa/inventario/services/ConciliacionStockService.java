@@ -82,27 +82,52 @@ public class ConciliacionStockService {
         String stockUuid = sugerencia.getCandidatoStockUuid();
         String agenteUuid = sugerencia.getAgenteUuid();
 
-        DocumentSnapshot stockDoc = computadoraRepository.getDocumentSnapshot(stockUuid);
-        DocumentSnapshot agenteDoc = computadoraRepository.getDocumentSnapshot(agenteUuid);
-        if (!stockDoc.exists() || !agenteDoc.exists()) {
-            throw new IllegalArgumentException("Documento stock o agente no encontrado");
+        DocumentSnapshot stockDoc = stockUuid != null
+                ? computadoraRepository.getDocumentSnapshot(stockUuid) : null;
+        DocumentSnapshot agenteDoc = agenteUuid != null
+                ? computadoraRepository.getDocumentSnapshot(agenteUuid) : null;
+        if (agenteDoc == null || !agenteDoc.exists()) {
+            throw new IllegalArgumentException("Documento agente no encontrado");
+        }
+        if (stockDoc == null || !stockDoc.exists()) {
+            throw new IllegalArgumentException(
+                    "Documento stock no encontrado — no se puede unir. Revisá el candidato.");
+        }
+        if (stockUuid.equals(agenteUuid)) {
+            conciliacionStockRepository.updateDecision(id, DecisionConciliacion.CONFIRMADA, usuario, Map.of());
+            return obtenerDetalle(id);
         }
 
         Computadora stock = computadoraRepository.findByUuid(stockUuid);
         Computadora agente = computadoraRepository.findByUuid(agenteUuid);
 
         MergeResult merge = ConciliacionMergeHelper.construirMerge(stockDoc, agenteDoc, agenteUuid);
-        ComparacionResult comparacion = ConciliacionComparador.comparar(agente, stock.getBaselineEsperado());
+        boolean identidad = sugerencia.getOrigen() == com.bacarsa.inventario.models.OrigenConciliacion.IDENTIDAD_DUDOSA;
+        ComparacionResult comparacion = identidad
+                ? new ComparacionResult(EstadoReporteAgente.CONFIRMADA, EstadoConciliacion.COINCIDE,
+                        List.of(), Map.of("unir", "identidad"))
+                : ConciliacionComparador.comparar(agente, stock != null ? stock.getBaselineEsperado() : null);
 
         Map<String, Object> stockUpdates = new HashMap<>(merge.getUpdates());
         stockUpdates.put("estado_conciliacion", comparacion.getEstado().name());
         stockUpdates.put("estado_reporte_agente", comparacion.getEstadoReporte().name());
         stockUpdates.put("score_conciliacion", sugerencia.getScore());
         stockUpdates.put("fecha_conciliacion", Timestamp.now());
+        stockUpdates.put("tiene_agente", true);
         stockUpdates.put("historialEstados",
-                appendHistorial(stockDoc, buildMotivoConfirmacion(comparacion, motivo, merge)));
+                appendHistorial(stockDoc, identidad
+                        ? ("Unida a ficha por identidad" + (motivo != null && !motivo.isBlank() ? ": " + motivo.trim() : ""))
+                        : buildMotivoConfirmacion(comparacion, motivo, merge)));
 
         computadoraRepository.mergeUpdates(stockUuid, stockUpdates);
+
+        // Evitar dos fichas en depósito tras «Unir»: marcar la del agente como reemplazada.
+        Map<String, Object> agenteUpdates = new HashMap<>();
+        agenteUpdates.put("ficha_reemplazada_por", stockUuid);
+        agenteUpdates.put("en_deposito", false);
+        agenteUpdates.put("tiene_agente", false);
+        agenteUpdates.put("estado_reporte_agente", EstadoReporteAgente.SIN_REPORTE.name());
+        computadoraRepository.mergeUpdates(agenteUuid, agenteUpdates);
 
         Map<String, Object> sugerenciaExtra = new HashMap<>();
         sugerenciaExtra.put("detalle_comparacion", comparacion.getDetalle());
