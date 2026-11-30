@@ -175,10 +175,10 @@ public final class FichaLectura {
         dto.setMarca(marca);
         dto.setModelo(modelo);
         dto.setSerieOImei(serieOImei);
-        dto.setCondicion(condicion);
-        dto.setEstadoDeposito(estadoDeposito);
+        dto.setCondicion(NormalizadorValoresStock.condicion(condicion));
+        dto.setEstadoDeposito(NormalizadorValoresStock.estado(estadoDeposito));
         dto.setFechaIngreso(fechaIngreso);
-        dto.setUbicacion(ubicacion);
+        dto.setUbicacion(NormalizadorValoresStock.ubicacionCodigo(ubicacion));
         dto.setCantidad(cantidad != null ? cantidad : 1);
         dto.setComentarios(comentarios);
         dto.setDescripcionCompleta(descripcionCompleta);

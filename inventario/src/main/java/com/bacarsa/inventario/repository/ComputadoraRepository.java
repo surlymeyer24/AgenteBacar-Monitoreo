@@ -33,6 +33,7 @@ import com.bacarsa.inventario.models.PerifericosFirestore;
 import com.bacarsa.inventario.models.ProcesadorDetallado;
 import com.bacarsa.inventario.models.Ram;
 import com.bacarsa.inventario.models.RamPlaca;
+import com.bacarsa.inventario.models.TipoEquipo;
 import com.bacarsa.inventario.models.Ubicacion;
 import com.bacarsa.inventario.exception.HistorialNoGuardadoException;
 import com.bacarsa.inventario.historial.EscrituraHistorial;
@@ -486,11 +487,18 @@ public class ComputadoraRepository {
     }
 
     private Computadora documentToComputadora(DocumentSnapshot doc) {
-        Computadora c;
-        try {
-            c = doc.toObject(Computadora.class);
-        } catch (RuntimeException ex) {
-            c = new Computadora();
+        String ubicRaw = doc.getString("ubicacion");
+        boolean ubicInvalida = ubicacionNoEsEnumValido(ubicRaw);
+
+        Computadora c = null;
+        // Si ubicacion no es un valor del enum, toObject falla y vacía toda la PC.
+        // Evitamos toObject en ese caso y cargamos campos críticos a mano.
+        if (!ubicInvalida) {
+            try {
+                c = doc.toObject(Computadora.class);
+            } catch (RuntimeException ex) {
+                c = null;
+            }
         }
         if (c == null) {
             c = new Computadora();
@@ -499,9 +507,17 @@ public class ComputadoraRepository {
             c.setUuid(doc.getId());
         }
         enriquecerCamposBasicosDesdeDoc(c, doc);
-        c.setUbicacion(Ubicacion.normalizar(c.getUbicacion()));
+        if (!ubicInvalida) {
+            c.setUbicacion(Ubicacion.normalizar(c.getUbicacion()));
+        } else {
+            c.setUbicacion(null);
+        }
         Map<String, Object> data = doc.getData();
         if (data == null) {
+            if (ubicInvalida && (c.getUbicacionStock() == null || c.getUbicacionStock().isBlank())
+                    && ubicRaw != null && !ubicRaw.isBlank()) {
+                c.setUbicacionStock(ubicRaw.trim());
+            }
             return c;
         }
 
@@ -518,6 +534,10 @@ public class ComputadoraRepository {
         // Campos que toObject no carga: se leen a mano del documento.
         if (c.getUbicacionStock() == null) {
             c.setUbicacionStock(doc.getString("ubicacion_stock"));
+        }
+        if (ubicInvalida && (c.getUbicacionStock() == null || c.getUbicacionStock().isBlank())
+                && ubicRaw != null && !ubicRaw.isBlank()) {
+            c.setUbicacionStock(ubicRaw.trim());
         }
         if (c.getAsignacionTipo() == null) {
             String asigTipo = doc.getString("asignacion_tipo");
@@ -596,6 +616,18 @@ public class ComputadoraRepository {
         return raw instanceof Map<?, ?> ? (Map<String, Object>) raw : null;
     }
 
+    static boolean ubicacionNoEsEnumValido(String ubicRaw) {
+        if (ubicRaw == null || ubicRaw.isBlank()) {
+            return false;
+        }
+        try {
+            Ubicacion.valueOf(ubicRaw.trim());
+            return false;
+        } catch (IllegalArgumentException ex) {
+            return true;
+        }
+    }
+
     /** Campos de listado que deben existir aunque {@code toObject} falle parcialmente. */
     private static void enriquecerCamposBasicosDesdeDoc(Computadora c, DocumentSnapshot doc) {
         if (c.getHostname() == null || c.getHostname().isBlank()) {
@@ -607,13 +639,48 @@ public class ComputadoraRepository {
         if (c.getArquitectura() == null || c.getArquitectura().isBlank()) {
             c.setArquitectura(doc.getString("arquitectura"));
         }
+        if (c.getCodigoInterno() == null || c.getCodigoInterno().isBlank()) {
+            c.setCodigoInterno(doc.getString("codigo_interno"));
+        }
+        if (c.getSerialEquipo() == null || c.getSerialEquipo().isBlank()) {
+            String serial = doc.getString("serial_equipo");
+            if (serial == null) {
+                serial = doc.getString("serialEquipo");
+            }
+            c.setSerialEquipo(serial);
+        }
+        if (c.getTipoEquipo() == null) {
+            TipoEquipo te = doc.get("tipo_equipo", TipoEquipo.class);
+            if (te != null) {
+                c.setTipoEquipo(te);
+            }
+        }
+        if (c.getEstadoActual() == null) {
+            Estado estado = doc.get("estadoActual", Estado.class);
+            if (estado != null) {
+                c.setEstadoActual(estado);
+            }
+        }
+        if (c.getOrigenAlta() == null) {
+            String origenRaw = doc.getString("origen_alta");
+            if (origenRaw != null && !origenRaw.isBlank()) {
+                try {
+                    c.setOrigenAlta(OrigenAlta.valueOf(origenRaw.trim()));
+                } catch (IllegalArgumentException ignored) {
+                    // valor desconocido
+                }
+            }
+        }
+        if (c.getEnDeposito() == null) {
+            c.setEnDeposito(doc.getBoolean("en_deposito"));
+        }
         if (c.getUbicacion() == null) {
             String ubicRaw = doc.getString("ubicacion");
             if (ubicRaw != null && !ubicRaw.isBlank()) {
                 try {
                     c.setUbicacion(Ubicacion.normalizar(Ubicacion.valueOf(ubicRaw.trim())));
                 } catch (IllegalArgumentException ignored) {
-                    // valor legacy no enum; se deja null
+                    // valor legacy no enum; se deja null (va a ubicacion_stock en documentToComputadora)
                 }
             }
         }

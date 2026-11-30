@@ -49,7 +49,7 @@ public final class ProyeccionStock {
                 computadora.getCondicion(),
                 estado(computadora.getEstadoActual(), null),
                 "",
-                ubicacion(computadora.getUbicacion()));
+                ubicacionDesdeComputadora(computadora));
         EspecificacionStock spec = computadora.getEspecificacionEsperada();
         String desc = descripcionDesdeSpec(spec);
         if (desc.isEmpty()) {
@@ -58,6 +58,15 @@ public final class ProyeccionStock {
         ficha.setDescripcionCompleta(desc);
         aplicarCamposSpec(ficha, spec);
         return ficha;
+    }
+
+    /** Prefiere {@code ubicacion_stock}; si no hay, el enum operativo. */
+    private static String ubicacionDesdeComputadora(Computadora computadora) {
+        String stock = computadora.getUbicacionStock();
+        if (stock != null && !stock.isBlank()) {
+            return stock.trim();
+        }
+        return ubicacion(computadora.getUbicacion());
     }
 
     static String motivoComputadora(Computadora pc, String prefijo) {

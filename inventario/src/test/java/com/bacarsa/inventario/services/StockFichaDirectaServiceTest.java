@@ -89,7 +89,8 @@ class StockFichaDirectaServiceTest {
 
         assertEquals(1, resultado.size());
         assertEquals("NB-0042", resultado.get(0).getCodigo());
-        assertEquals("EN_DEPOSITO", resultado.get(0).getEstadoDeposito());
+        assertEquals("Sin Asignar", resultado.get(0).getEstadoDeposito());
+        assertEquals("Usado", resultado.get(0).getCondicion());
         assertEquals("Lenovo ThinkPad L14 Gen3", resultado.get(0).getDescripcionCompleta());
     }
 

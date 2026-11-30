@@ -260,6 +260,53 @@ class StockAbmServiceTest {
     }
 
     @Test
+    void modificar_computadora_escribeUbicacionStockYNoUbicacion() throws Exception {
+        FichaLectura ficha = FichaLectura.de(
+                ColeccionesStock.COMPUTADORAS, "uuid-pc-1", "PC-64", "PC", null,
+                "desktop", "", "", "SN-64", "Usado", "Sin Asignar", "", "SISTEMAS");
+        when(stockUnidadesService.leerFichas()).thenReturn(List.of(ficha));
+
+        UnidadStockDTO esperado = new UnidadStockDTO();
+        esperado.setCodigo("PC-64");
+        when(stockUnidadesService.obtenerPorCodigo("PC-64")).thenReturn(esperado);
+
+        ModificarUnidadStockDTO dto = new ModificarUnidadStockDTO();
+        dto.setUbicacion("DEPOSITO");
+
+        service.modificar("PC-64", dto, "operador-1");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> cuerpoCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(computadoraRepository).mergeUpdates(eq("uuid-pc-1"), cuerpoCaptor.capture());
+
+        Map<String, Object> cuerpo = cuerpoCaptor.getValue();
+        assertEquals("deposito", cuerpo.get("ubicacion_stock"));
+        org.junit.jupiter.api.Assertions.assertFalse(cuerpo.containsKey("ubicacion"));
+    }
+
+    @Test
+    void modificar_stockFicha_guardaComentariosEnNotas() throws Exception {
+        StockFicha existente = StockFicha.builder()
+                .codigoInterno("TEC-3")
+                .tipo("teclado")
+                .notas("nota previa")
+                .build();
+        when(stockFichaRepository.findById("TEC-3")).thenReturn(existente);
+        when(stockUnidadesService.leerFichas()).thenReturn(List.of());
+        when(stockUnidadesService.obtenerPorCodigo("TEC-3")).thenReturn(new UnidadStockDTO());
+
+        ModificarUnidadStockDTO dto = new ModificarUnidadStockDTO();
+        dto.setComentarios("comentario visible");
+        dto.setNotas("");
+
+        service.modificar("TEC-3", dto, "operador-1");
+
+        ArgumentCaptor<StockFicha> fichaCaptor = ArgumentCaptor.forClass(StockFicha.class);
+        verify(stockFichaRepository).save(fichaCaptor.capture());
+        assertEquals("comentario visible", fichaCaptor.getValue().getNotas());
+    }
+
+    @Test
     void modificarPcCompletaSpecYPersiste() throws Exception {
         FichaLectura ficha = FichaLectura.de(
                 ColeccionesStock.PERIFERICOS_MANUALES, "p-64", "PC-64", "PC", null,

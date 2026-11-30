@@ -244,8 +244,13 @@ public class StockAbmService {
                 if (dto.getModelo() != null) fichaStock.setModelo(dto.getModelo().trim());
                 if (dto.getSerieOImei() != null) fichaStock.setSerieOImei(dto.getSerieOImei().trim());
                 if (dto.getCondicion() != null) fichaStock.setCondicion(dto.getCondicion().trim());
-                if (dto.getUbicacion() != null) fichaStock.setUbicacion(dto.getUbicacion().trim());
-                if (dto.getNotas() != null) fichaStock.setNotas(dto.getNotas().trim());
+                if (dto.getUbicacion() != null) {
+                    fichaStock.setUbicacion(NormalizadorValoresStock.ubicacionCodigo(dto.getUbicacion()));
+                }
+                // aDto expone notas como comentarios; no pisar con dto.notas vacío/ausente
+                if (dto.getComentarios() != null) {
+                    fichaStock.setNotas(dto.getComentarios().trim());
+                }
                 if (dto.getCantidad() != null && dto.getCantidad() > 0) fichaStock.setCantidad(dto.getCantidad());
                 if (!descSpec.isBlank()) {
                     fichaStock.setDescripcion(descSpec);
@@ -272,7 +277,10 @@ public class StockAbmService {
                 if (dto.getHostname() != null && !dto.getHostname().isBlank()) updates.put("hostname", dto.getHostname().trim());
                 else if (dto.getModelo() != null && !dto.getModelo().isBlank()) updates.put("hostname", dto.getModelo().trim());
                 if (dto.getSerieOImei() != null) updates.put("serialEquipo", dto.getSerieOImei().trim());
-                if (dto.getUbicacion() != null) updates.put("ubicacion", dto.getUbicacion().trim());
+                // Ubicación de depósito va a ubicacion_stock; no escribir el enum computadoras.ubicacion
+                if (dto.getUbicacion() != null) {
+                    updates.put("ubicacion_stock", NormalizadorValoresStock.ubicacionCodigo(dto.getUbicacion()));
+                }
                 if (dto.getCondicion() != null) updates.put("condicion", dto.getCondicion().trim());
                 if (dto.getNotas() != null) updates.put("notas", dto.getNotas().trim());
                 if (dto.getComentarios() != null) updates.put("comentarios", dto.getComentarios().trim());
@@ -299,7 +307,9 @@ public class StockAbmService {
                 else if (dto.getHostname() != null) updates.put("nombre", dto.getHostname().trim());
                 if (dto.getSerieOImei() != null) updates.put("numero_serie", dto.getSerieOImei().trim());
                 if (dto.getCondicion() != null) updates.put("condicion", dto.getCondicion().trim());
-                if (dto.getUbicacion() != null) updates.put("ubicacion", dto.getUbicacion().trim());
+                if (dto.getUbicacion() != null) {
+                    updates.put("ubicacion", NormalizadorValoresStock.ubicacionCodigo(dto.getUbicacion()));
+                }
                 if (dto.getNotas() != null) updates.put("notas", dto.getNotas().trim());
                 if (dto.getComentarios() != null) updates.put("comentarios", dto.getComentarios().trim());
                 if (dto.getCantidad() != null && dto.getCantidad() > 0) updates.put("cantidad", dto.getCantidad());

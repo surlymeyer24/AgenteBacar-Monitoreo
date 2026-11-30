@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import WriteGate from '../WriteGate';
 import { labelTipoStock } from '../../constants/tiposStock';
+import { useCatalogo, labelDeCatalogo } from '../../hooks/useCatalogo';
 import { FilterBar } from '../layout';
 import ModalDetalleHistorial from './ModalDetalleHistorial';
 
@@ -230,6 +231,7 @@ function getPageNumbers(current, total) {
 const TH = 'text-[11px] font-bold text-slate-500 uppercase tracking-wider px-4 py-3 whitespace-nowrap';
 
 export default function DepositoTab({ unidades = [], onEditar, onAsignar, onBaja }) {
+  const { items: ubicStockItems } = useCatalogo('ubicaciones_stock');
   const [categoriaActiva, setCategoriaActiva] = useState('todas');
   const [busqueda, setBusqueda] = useState('');
   const [filtroTipo, setFiltroTipo] = useState('');
@@ -544,7 +546,7 @@ export default function DepositoTab({ unidades = [], onEditar, onAsignar, onBaja
                       {u.ubicacion ? (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 text-slate-700">
                           <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
-                          {u.ubicacion}
+                          {labelDeCatalogo(ubicStockItems, u.ubicacion)}
                         </span>
                       ) : (
                         <span className="text-slate-400 text-xs">—</span>

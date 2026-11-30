@@ -92,12 +92,52 @@ export function opcionesTextoLibre(items) {
   return items.map(i => ({ value: i.label, label: i.label }));
 }
 
+/**
+ * Resuelve un valor crudo (código, label o alias) al `codigo` del catálogo.
+ * Si no hay match, devuelve el raw exacto (para opción legacy en el select).
+ */
+export function resolverCodigoCatalogo(items, raw) {
+  if (raw == null || String(raw).trim() === '') return '';
+  const rawTrim = String(raw).trim();
+  const norm = (s) =>
+    String(s)
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .toLowerCase()
+      .trim()
+      .replace(/[\s-]+/g, '_');
+  const rawNorm = norm(rawTrim);
+
+  const lista = Array.isArray(items) ? items : [];
+  for (const item of lista) {
+    if (!item) continue;
+    if (norm(item.codigo) === rawNorm || norm(item.label) === rawNorm) {
+      return item.codigo;
+    }
+  }
+  // Alias histórico DEPOSITO / Depósito → codigo deposito del catálogo
+  if (rawNorm === 'deposito') {
+    const dep = lista.find((i) => norm(i?.codigo) === 'deposito');
+    if (dep) return dep.codigo;
+  }
+  return rawTrim;
+}
+
+/**
+ * Opciones de catálogo; si el valor actual no está, agrega opción con codigo === raw exacto
+ * (no lowercased) para que el select muestre el legacy sin caer en la primera opción.
+ */
 export function opcionesCatalogo(items, valorActual) {
-  const actual = (valorActual ?? '').trim().toLowerCase();
+  const actual = (valorActual ?? '').trim();
   if (!actual) return items;
 
-  const existe = items.some(it => it.codigo === actual);
+  const existe = items.some(
+    (it) => it.codigo === actual || String(it.codigo).toLowerCase() === actual.toLowerCase(),
+  );
   if (existe) return items;
 
-  return [...items, { codigo: actual, label: actual.charAt(0).toUpperCase() + actual.slice(1), activo: false, orden: 9999 }];
+  return [
+    ...items,
+    { codigo: actual, label: actual, activo: false, orden: 9999 },
+  ];
 }

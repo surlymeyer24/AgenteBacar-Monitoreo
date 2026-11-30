@@ -386,6 +386,70 @@ Para diseño UI en Google AI Studio / Figma, ver prompt completo en conversació
 
 ---
 
+## Auditoría 2026-11-27: pendientes fuera del plan de stock
+
+Fuentes: `docs/auditorias/2026-11-27-auditoria.md` (los IDs remiten a ese informe) y el plan `docs/planes/2026-11-27-fix-stock.md`, que cubre C1, C2 (parcial), A1–A5.
+
+### Bloqueantes / decisiones (2026-11-27)
+
+- [ ] **Mergear `feature/computadoras-reasignar-desde-deposito`** (`0421376`, `f61fe6b`). Ya corrige el render de `SIN_ASIGNAR`/`EN_DEPOSITO` en `DepositoTab.jsx` y la asignación de PC desde depósito, pero no está en `main` ni en la rama actual. Es precondición del plan fix-stock.
+- [ ] **Decidir "Depósito Central" / "Depósito Pañol":** ¿son ítems reales del catálogo `ubicaciones_stock` o se unifican en `deposito`? No están en ningún seed. Revisar `catalogo_items` en el emulador con un export de prod.
+- [ ] **Decidir la fuente de verdad del stock:** `stock_fichas` contra la proyección legacy. Hoy el listado cambia de modo si `stock_fichas` tiene al menos 1 documento (`StockUnidadesService.listar`).
+- [ ] **Línea base de tests rota (2026-11-27):** `StockProyeccionTest:42` (espera condición `usado`) y `StockUnidadesServiceTest:78` (espera `NUEVO`) fallan en `feature/computadoras-matching-placa-bios`. Hay que definir la expectativa correcta (ver la pregunta 3 del plan).
+
+### Seguridad (2026-11-27), prioridad máxima
+
+- [ ] **I-C1 Contraseñas de NVR y cámaras descifradas en `GET /api/nvrs` y `/api/camaras`.** Cualquier usuario autenticado puede leerlas, porque el rol por defecto es VISUALIZADOR y existe el auto-registro. Archivos: `NvrService.aDto`, `CamaraService.aDto`, `RoleAuthorizationFilter`.
+- [ ] **I-C2 Clave AES con valor por defecto commiteado** (`application.properties:46`, `CredencialCryptoService:35`). Quitar el default, rotar la clave y re-cifrar.
+- [ ] **A8 Reglas: `stock_fichas` y `movimientos_stock` escribibles y borrables por USUARIO desde el cliente** (`firestore.rules:191-199`). Pasar a `write: if false`.
+- [ ] **M6/M7 Lecturas abiertas a cualquier autenticado** (`computadoras`, `logs_*`, `tareas`). Verificar si la function `validarDominioCorporativo` está desplegada: no figura en `firebase.json`.
+
+### Stock, no incluido en el plan (2026-11-27)
+
+- [ ] **C2 (resto)** `StockAsignacionesService` escribe valores que no existen en el enum `Ubicacion` dentro de `computadoras.ubicacion`: `"DEPOSITO"` al devolver (`:277`) y el área del catálogo al asignar (`:174,179`). Hoy `toObject` falla y la PC se lee casi vacía. Pertenece a la zona del PR #9/#10 de depósito, así que hay que coordinarlo. Además: script de saneo con dry-run para los documentos ya afectados.
+- [ ] **A6** `StockAbmService.siguienteCodigo` puede generar códigos duplicados: si `stock_fichas` tiene códigos del mismo prefijo, ignora los de la fuente legacy.
+- [ ] **A7** `modificar`/`darDeBaja`/`reactivar` silencian los errores de escritura y responden 200.
+- [ ] **M2** `NormalizacionStockService` normaliza a `DEPOSITO` en mayúscula, contradiciendo el catálogo `deposito`. No correrlo hasta alinearlo.
+- [ ] **M3** `modificar` no registra movimiento ni auditoría.
+- [ ] **M1/M5** Hay 4 o más valores distintos para "depósito" (`deposito`, `DEPOSITO`, `stock`, `Depósito Sistemas`). Unificar en un PR de migración con dry-run, después del fix.
+
+### Computadoras / periféricos (2026-11-27)
+
+- [ ] **C3** Editar un periférico descarta `cantidad`, `fechaAlta`, `comboId`, `especificacion_stock` y `descripcion_completa`, porque no están en `CAMPOS_FICHA`. Coordinar con el branch `feature/stock-spec-obligatoria`.
+- [ ] **C4** `datos-stock`/`ingresar-stock` de PC pierden especificación, descripción y hostname (`ComputadoraService:204-281`), y el front lo disimula (`useEditPcStock.js:182-187`).
+- [ ] **A9/A10/A11/A14/M8/M9/M16** Inconsistencias en la derivación de estado y asignación de PC:
+  - `asignacion_tipo` no se limpia al cambiar de estado;
+  - el detalle y el listado usan reglas distintas;
+  - los comentarios de PC se borran en cada guardado;
+  - un periférico creado con hostname no queda asignado;
+  - se registra un cambio falso de `asignacion_tipo` en el historial.
+- [ ] **A12** `PerifericosTodosList` compara contra `SIN_ASIGNAR`, pero el DTO trae "Sin Asignar": todos los ítems quedan "En stock".
+- [ ] **A13/I-A12** Los catálogos editables (ubicaciones, estados) se validan con `valueOf` de enums fijos. Un ítem nuevo da 400 o rompe la lectura.
+- [ ] **M11–M15** Periféricos:
+  - `/actualizar` escribe null en los campos ausentes;
+  - un periférico puede quedar en una PC y en un área a la vez;
+  - `cambiarEstado` saltea las reglas de baja;
+  - `sacar-de-pipeline` no valida;
+  - hay textos de ubicación inventados en el listado.
+
+### Infraestructura / dashboard (2026-11-27)
+
+- [ ] **I-A1** El historial de infraestructura registra siempre "SISTEMA" como autor: 7 controllers leen el atributo `firebaseUid`, pero el filtro guarda `uid`.
+- [ ] **I-C3/I-A2** Editar una cámara o una NVR desde `/camaras` borra usuario y contraseña (cámara) o el usuario (NVR), y en la cámara además cambia `fechaAlta` a hoy.
+- [ ] **I-C4** Dar de alta una cámara con un id existente sobrescribe el documento y su historial.
+- [ ] **I-A3/I-A4/I-A11** Flujos rotos:
+  - crear una NVR desde la pantalla principal (falta `dispositivo`);
+  - editar una cámara (llama a `updateEstadoCamara` con un label);
+  - importar NVR.
+- [ ] **I-A5–I-A8** Hay 3 o más formatos de estado entre tipos de equipo. Además:
+  - el KPI de cámaras online cuenta las bajas;
+  - el dashboard y los reportes cuentan bajas;
+  - el estado de los teléfonos IP nunca se persiste.
+- [ ] **I-A9/I-A10** El cambio de tipo de un equipo de red y la "limpieza de duplicados" hacen hard-delete sin transacción.
+- [ ] **I-M1–I-M12, I-B1–I-B8 y B1–B10** Ver el informe: cambio de password falso, altas sin estado, códigos HTTP, índices huérfanos, código muerto, etc.
+
+---
+
 ## Changelog de este documento
 
 | Fecha | Cambio |
@@ -393,4 +457,5 @@ Para diseño UI en Google AI Studio / Figma, ver prompt completo en conversació
 | 2026-07-02 | Creación inicial con 10 ítems, fases, spec de televisores, dependencias |
 | 2026-07-07 | Movido desde `Documents/MiniAgente-Inventario` a `Desarrollo/MiniAgente-Inventario` |
 | 2026-07-07 | Sincronización con código: #1–#2, #5–#9 marcados hechos; #10 parcial; fases reorganizadas; notas de infraestructura (migración tipo, duplicados) y arquitectura de persistencia |
+| 2026-11-27 | Sección "Auditoría 2026-11-27" con los hallazgos fuera del plan fix-stock (corrida automática) |
 | 2026-07-07 | #4 stock marcado hecho (`/perifericos/stock`, cantidad, PCs Sin Asignar); #3 reclasificado como parcial (PCs ya tienen historial y asignaciones) |
