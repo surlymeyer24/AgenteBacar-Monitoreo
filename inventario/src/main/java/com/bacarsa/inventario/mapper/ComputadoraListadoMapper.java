@@ -42,6 +42,7 @@ public final class ComputadoraListadoMapper {
 
         Timestamp ts = doc.getTimestamp("ultima_sincronizacion");
         dto.setUltimaSincronizacion(ts != null ? ts.toDate().toInstant().toString() : null);
+        dto.setHorarioUso(HorarioUsoMapper.toDTO(HorarioUsoMapper.fromFirestoreMap(doc.get("horario_uso"))));
 
         Object procesadorObj = doc.get("procesador");
         if (procesadorObj instanceof String s) {

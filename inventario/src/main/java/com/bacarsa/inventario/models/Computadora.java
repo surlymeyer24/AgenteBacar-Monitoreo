@@ -72,6 +72,11 @@ public class Computadora {
     @Setter(onMethod_ = @PropertyName("ultima_sincronizacion"))
     private Timestamp ultimaSincronizacion;
 
+    /** Horario de uso esperado (días + franja personalizada o 24h). */
+    @Getter(onMethod_ = @PropertyName("horario_uso"))
+    @Setter(onMethod_ = @PropertyName("horario_uso"))
+    private HorarioUso horarioUso;
+
     @Getter(onMethod_ = @PropertyName("tipo_equipo"))
     @Setter(onMethod_ = @PropertyName("tipo_equipo"))
     private TipoEquipo tipoEquipo;

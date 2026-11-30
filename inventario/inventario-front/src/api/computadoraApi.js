@@ -85,6 +85,45 @@ export function updateEstado(uuid, estado, motivo, extras = {}) {
   });
 }
 
+/** POST /api/computadoras/{uuid}/horario-uso — franja o 24h (sin renglón FICHA). */
+export function updateHorarioUso(uuid, body) {
+  const id = encodeURIComponent(uuid);
+  return apiFetch(`${BASE_URL}/${id}/horario-uso`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).then(async res => {
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(await parseErrorBody(res));
+    return res.json();
+  });
+}
+
+/** POST /api/computadoras/horario-uso-masivo — mismo horario a las PCs seleccionadas. */
+export function updateHorarioUsoMasivo(uuids, horario) {
+  return apiFetch(`${BASE_URL}/horario-uso-masivo`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ uuids, horario }),
+  }).then(async res => {
+    if (!res.ok) throw new Error(await parseErrorBody(res));
+    return res.json();
+  });
+}
+
+/** GET /api/computadoras/{uuid}/historial-horario — tramos fuera de franja guardados. */
+export function fetchHistorialHorario(uuid, limit = 50) {
+  const id = encodeURIComponent(uuid);
+  const q = new URLSearchParams();
+  if (limit) q.set('limit', String(limit));
+  const suffix = q.toString() ? `?${q}` : '';
+  return apiFetch(`${BASE_URL}/${id}/historial-horario${suffix}`).then(res => {
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  });
+}
+
 /** POST /api/computadoras/{uuid}/ficha — un guardado, un renglón si cambió algo. */
 export function updateFicha(uuid, body) {
   const id = encodeURIComponent(uuid);

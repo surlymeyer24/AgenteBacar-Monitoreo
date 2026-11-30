@@ -61,6 +61,16 @@ Fuera de esta lista, para no tocarlos: `Nvr`, `Servidor`, `InternoIp`, `MaquinaT
 - P-opc autorizado: en `ComputadoraRepository.documentToComputadora`, tolerancia si `ubicacion` no es enum válido (no reemplazar toda la PC).
 - Docs: `docs/auditorias/`, `docs/planes/2026-11-27-fix-stock.md`, bloque post-auditoría en `docs/pendientes.md`.
 
+## Qué tocar (spec obligatoria PC — desktop/notebook/computadora)
+
+- `StockModals.jsx` `ModalAlta`/`ModalEditar`: campos `cpuModelo`, `ramTotalGb`, `discoResumen` obligatorios si el tipo es PC (`computadora`/`desktop`/`notebook`/`pc`/`laptop`).
+- `AltaUnidadStockDTO` / `ModificarUnidadStockDTO`: mismos campos; en alta PC la API rechaza sin los tres; en modificar, si viene alguno se exigen los tres.
+- `StockAbmService.alta` / `modificar`: persiste `especificacion_stock` (periféricos) o `especificacion_esperada` (computadoras) vía `EspecificacionStockMapper.toFirestoreMap`.
+- `StockController.alta` / `modificar`: `400` con `{ "error": "..." }` ante validación (no 404/500).
+- `ProyeccionStock` + `FichaLectura` + `UnidadStockDTO`: `descripcionCompleta` desde spec (`CPU · X GB RAM · disco`); expone `cpuModelo`/`ramTotalGb`/`discoResumen` para prefill de edición. Sin marca ni spec → fallback «PC Clon» solo legacy.
+- `inventario-front/src/api/stockApi.js` — parsea `{ error }` del 400 para mensaje visible.
+- Tests: `StockAbmServiceTest` (alta con/sin spec, modificar completa spec), `StockProyeccionTest` (spec sin inventar PC Clon).
+
 ## Qué NO tocar
 
 - `StockAsignacionesService`, branch/PR fix depósito (reasignar-desde-deposito / PR #9/#10).

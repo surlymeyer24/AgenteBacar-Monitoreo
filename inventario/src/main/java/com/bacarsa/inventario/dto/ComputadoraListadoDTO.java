@@ -21,6 +21,8 @@ public class ComputadoraListadoDTO {
     private String estadoConexion;
     private String estadoAgente;
     private String ultimaSincronizacion;
+    /** Horario de uso esperado (días + franja personalizada o 24h). */
+    private HorarioUsoDTO horarioUso;
     private String procesadorNombre;
     private String responsableInventario;
     private String asignacionTipo;
