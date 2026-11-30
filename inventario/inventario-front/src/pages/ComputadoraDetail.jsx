@@ -600,11 +600,19 @@ function ComputadoraDetail() {
           Inventario / Asignación
         </button>
         <button
-          onClick={() => setSolapa('historial')}
+          onClick={() => {
+            setSolapa('historial');
+            cargarHistorialHorario(uuid);
+          }}
           className={`py-4 px-4 text-base font-bold border-b-2 transition-all shrink-0 flex items-center gap-1.5 ${solapa === 'historial' ? 'border-[#0c66e4] text-[#0c66e4] font-extrabold' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
         >
           <Clock className="w-4 h-4" />
           Historial
+          {historialHorario.length > 0 && (
+            <span className="ml-1 px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-200">
+              {historialHorario.length}
+            </span>
+          )}
         </button>
       </div>
 
@@ -1021,50 +1029,9 @@ function ComputadoraDetail() {
             </form>
             </WriteGate>
 
-            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3">
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                <h4 className="text-xs font-extrabold text-slate-800 uppercase tracking-widest flex items-center gap-1.5 m-0">
-                  <Clock className="w-4 h-4 text-amber-600" />
-                  Historial fuera de horario
-                </h4>
-                <button
-                  type="button"
-                  onClick={() => cargarHistorialHorario(uuid)}
-                  className="text-[11px] font-bold text-[#0c66e4] hover:underline cursor-pointer"
-                >
-                  Actualizar
-                </button>
-              </div>
-              {cargandoHistorialHorario ? (
-                <p className="text-xs text-slate-400 m-0">Cargando…</p>
-              ) : historialHorario.length === 0 ? (
-                <p className="text-xs text-slate-400 m-0">Sin tramos registrados todavía.</p>
-              ) : (
-                <ul className="space-y-2 m-0 p-0 list-none">
-                  {historialHorario.map(ev => (
-                    <li
-                      key={ev.id}
-                      className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs flex flex-col sm:flex-row sm:justify-between gap-1"
-                    >
-                      <div>
-                        <span className={`font-bold ${ev.estado === 'abierto' ? 'text-amber-700' : 'text-slate-700'}`}>
-                          {ev.estado === 'abierto' ? 'En curso' : 'Cerrado'}
-                        </span>
-                        <span className="text-slate-500"> · {ev.resumenHorario || '—'}</span>
-                        {ev.motivoCierre && (
-                          <span className="text-slate-400"> · {ev.motivoCierre}</span>
-                        )}
-                      </div>
-                      <div className="text-slate-600 font-mono text-[11px]">
-                        {fmtFechaIso(ev.inicio)}
-                        {' → '}
-                        {ev.fin ? fmtFechaIso(ev.fin) : 'ahora'}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+            <p className="text-xs text-slate-500 m-0">
+              El historial de uso fuera de horario está en la solapa <button type="button" className="font-bold text-[#0c66e4] hover:underline cursor-pointer" onClick={() => { setSolapa('historial'); cargarHistorialHorario(uuid); }}>Historial</button>.
+            </p>
 
             {/* HISTORIAL DE ESTADOS (IT) */}
             <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3.5">
@@ -1133,6 +1100,58 @@ function ComputadoraDetail() {
         {solapa === 'historial' && (
           <div className="space-y-4">
             <StockEstadoLeyenda variant="compact" />
+
+            <div className="bg-white border border-amber-200 rounded-xl p-5 shadow-sm space-y-3">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-amber-100">
+                <h4 className="text-xs font-extrabold text-slate-800 uppercase tracking-widest flex items-center gap-1.5 m-0">
+                  <AlertTriangle className="w-4 h-4 text-amber-600" />
+                  Historial de uso fuera de horario
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => cargarHistorialHorario(uuid)}
+                  className="text-[11px] font-bold text-[#0c66e4] hover:underline cursor-pointer"
+                >
+                  Actualizar
+                </button>
+              </div>
+              <p className="text-xs text-slate-500 m-0">
+                Tramos en que la PC estuvo prendida (sync activo) fuera del horario configurado.
+                Configurás el horario en <button type="button" className="font-bold text-[#0c66e4] hover:underline cursor-pointer" onClick={() => setSolapa('asignacion')}>Inventario / Asignación</button>.
+              </p>
+              {cargandoHistorialHorario ? (
+                <p className="text-xs text-slate-400 m-0">Cargando…</p>
+              ) : historialHorario.length === 0 ? (
+                <p className="text-xs text-slate-400 m-0">
+                  Sin tramos todavía. Aparecen cuando el backend detecta sync activo fuera de franja (cada ~5 min).
+                </p>
+              ) : (
+                <ul className="space-y-2 m-0 p-0 list-none">
+                  {historialHorario.map(ev => (
+                    <li
+                      key={ev.id}
+                      className="bg-amber-50/60 border border-amber-200 rounded-lg px-3 py-2 text-xs flex flex-col sm:flex-row sm:justify-between gap-1"
+                    >
+                      <div>
+                        <span className={`font-bold ${ev.estado === 'abierto' ? 'text-amber-800' : 'text-slate-700'}`}>
+                          {ev.estado === 'abierto' ? 'En curso' : 'Cerrado'}
+                        </span>
+                        <span className="text-slate-500"> · {ev.resumenHorario || '—'}</span>
+                        {ev.motivoCierre && (
+                          <span className="text-slate-400"> · {ev.motivoCierre}</span>
+                        )}
+                      </div>
+                      <div className="text-slate-600 font-mono text-[11px]">
+                        {fmtFechaIso(ev.inicio)}
+                        {' → '}
+                        {ev.fin ? fmtFechaIso(ev.fin) : 'ahora'}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
             <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
               <h4 className="text-xs font-extrabold text-slate-800 uppercase tracking-widest flex items-center gap-1.5 pb-3 border-b border-slate-100 mb-4">
                 <Clock className="w-4 h-4 text-[#0c66e4]" />
