@@ -19,6 +19,7 @@ import org.springframework.stereotype.Repository;
 
 import com.bacarsa.inventario.dto.ComputadoraListadoDTO;
 import com.bacarsa.inventario.mapper.ComputadoraListadoMapper;
+import com.bacarsa.inventario.mapper.HorarioUsoMapper;
 import com.bacarsa.inventario.models.Computadora;
 import com.bacarsa.inventario.models.DispositivoAudioFirestore;
 import com.bacarsa.inventario.models.DispositivoUsbFirestore;
@@ -32,6 +33,7 @@ import com.bacarsa.inventario.models.PerifericosFirestore;
 import com.bacarsa.inventario.models.ProcesadorDetallado;
 import com.bacarsa.inventario.models.Ram;
 import com.bacarsa.inventario.models.RamPlaca;
+import com.bacarsa.inventario.models.TipoEquipo;
 import com.bacarsa.inventario.models.Ubicacion;
 import com.bacarsa.inventario.exception.HistorialNoGuardadoException;
 import com.bacarsa.inventario.historial.EscrituraHistorial;
@@ -60,17 +62,89 @@ public class ComputadoraRepository {
     private final Firestore firestore;
     private final String collectionName;
     private final String programasSubcollection;
+    private final String historialHorarioSubcollection;
     private final String tareasCollection;
 
     public ComputadoraRepository(Firestore firestore,
                                   @Value("${firebase.collection.computadoras}") String collectionName,
                                   @Value("${firebase.subcollection.computadora-programas:programas}")
                                   String programasSubcollection,
+                                  @Value("${firebase.subcollection.computadora-historial-horario:historial_horario}")
+                                  String historialHorarioSubcollection,
                                   @Value("${firebase.collection.tareas}") String tareasCollection) {
         this.firestore = firestore;
         this.collectionName = collectionName;
         this.programasSubcollection = programasSubcollection;
+        this.historialHorarioSubcollection = historialHorarioSubcollection;
         this.tareasCollection = tareasCollection;
+    }
+
+    private CollectionReference historialHorarioRef(String uuid) {
+        return firestore.collection(collectionName).document(uuid).collection(historialHorarioSubcollection);
+    }
+
+    /** Evento abierto (estado=abierto) más reciente, o null. */
+    public DocumentSnapshot findHistorialHorarioAbierto(String uuid)
+            throws ExecutionException, InterruptedException {
+        QuerySnapshot snap = historialHorarioRef(uuid)
+                .whereEqualTo("estado", "abierto")
+                .limit(5)
+                .get()
+                .get();
+        DocumentSnapshot best = null;
+        for (QueryDocumentSnapshot doc : snap.getDocuments()) {
+            if (best == null) {
+                best = doc;
+                continue;
+            }
+            Timestamp a = best.getTimestamp("inicio");
+            Timestamp b = doc.getTimestamp("inicio");
+            if (a == null || (b != null && b.compareTo(a) > 0)) {
+                best = doc;
+            }
+        }
+        return best;
+    }
+
+    public String createHistorialHorarioEvento(String uuid, Map<String, Object> data)
+            throws ExecutionException, InterruptedException {
+        DocumentReference ref = historialHorarioRef(uuid).document();
+        Map<String, Object> payload = new LinkedHashMap<>(data);
+        payload.put("id", ref.getId());
+        ref.set(payload).get();
+        return ref.getId();
+    }
+
+    public void updateHistorialHorarioEvento(String uuid, String eventoId, Map<String, Object> updates)
+            throws ExecutionException, InterruptedException {
+        if (updates == null || updates.isEmpty()) {
+            return;
+        }
+        historialHorarioRef(uuid).document(eventoId).set(updates, com.google.cloud.firestore.SetOptions.merge()).get();
+    }
+
+    public List<QueryDocumentSnapshot> listHistorialHorario(String uuid, int limit)
+            throws ExecutionException, InterruptedException {
+        int lim = Math.max(1, Math.min(limit, 200));
+        return historialHorarioRef(uuid)
+                .orderBy("inicio", Query.Direction.DESCENDING)
+                .limit(lim)
+                .get()
+                .get()
+                .getDocuments();
+    }
+
+    /** PCs con horario personalizado (candidatas a alerta). */
+    public List<Computadora> findConHorarioPersonalizado() throws ExecutionException, InterruptedException {
+        QuerySnapshot snap = firestore.collection(collectionName)
+                .whereEqualTo("horario_uso.modo", "personalizado")
+                .get()
+                .get();
+        List<Computadora> result = new ArrayList<>();
+        for (QueryDocumentSnapshot doc : snap.getDocuments()) {
+            result.add(documentToComputadora(doc));
+        }
+        return result;
     }
 
     @Cacheable(value = "computadoras-gordo", sync = true)
@@ -189,6 +263,15 @@ public class ComputadoraRepository {
             int end = Math.min(i + batchMax, progDocs.size());
             for (int j = i; j < end; j++) {
                 batch.delete(progDocs.get(j).getReference());
+            }
+            batch.commit().get();
+        }
+        List<QueryDocumentSnapshot> horarioDocs = historialHorarioRef(uuid).get().get().getDocuments();
+        for (int i = 0; i < horarioDocs.size(); i += batchMax) {
+            WriteBatch batch = firestore.batch();
+            int end = Math.min(i + batchMax, horarioDocs.size());
+            for (int j = i; j < end; j++) {
+                batch.delete(horarioDocs.get(j).getReference());
             }
             batch.commit().get();
         }
@@ -360,6 +443,43 @@ public class ComputadoraRepository {
         return documentToComputadora(doc);
     }
 
+    /** Busca fichas por un campo de identidad fuerte (bios_uuid, motherboard_serial, etc.). */
+    public List<Computadora> findByCampoIdentidad(String campo, String valor)
+            throws ExecutionException, InterruptedException {
+        if (campo == null || campo.isBlank() || valor == null || valor.isBlank()) {
+            return List.of();
+        }
+        QuerySnapshot snap = firestore.collection(collectionName)
+                .whereEqualTo(campo.trim(), valor.trim())
+                .get().get();
+        List<Computadora> result = new ArrayList<>();
+        for (QueryDocumentSnapshot doc : snap.getDocuments()) {
+            result.add(documentToComputadora(doc));
+        }
+        return result;
+    }
+
+    /** PCs de stock / depósito sin agente (candidatas a absorb / unir). */
+    public List<Computadora> findCandidatasDepositoSinAgente() throws ExecutionException, InterruptedException {
+        List<Computadora> todas = findAllSinCache();
+        List<Computadora> out = new ArrayList<>();
+        for (Computadora pc : todas) {
+            if (pc == null) {
+                continue;
+            }
+            if (Boolean.TRUE.equals(pc.getTieneAgente()) || pc.getUltimaSincronizacion() != null) {
+                continue;
+            }
+            boolean deposito = Boolean.TRUE.equals(pc.getEnDeposito())
+                    || (pc.getCodigoInterno() != null && !pc.getCodigoInterno().isBlank())
+                    || pc.getOrigenAlta() == OrigenAlta.STOCK;
+            if (deposito) {
+                out.add(pc);
+            }
+        }
+        return out;
+    }
+
     private static Map<String, Object> toMap(ImpresoraFirestore imp) {
         Map<String, Object> m = new HashMap<>();
         if (imp.getNombre() != null) m.put("nombre", imp.getNombre());
@@ -404,11 +524,18 @@ public class ComputadoraRepository {
     }
 
     private Computadora documentToComputadora(DocumentSnapshot doc) {
-        Computadora c;
-        try {
-            c = doc.toObject(Computadora.class);
-        } catch (RuntimeException ex) {
-            c = new Computadora();
+        String ubicRaw = doc.getString("ubicacion");
+        boolean ubicInvalida = ubicacionNoEsEnumValido(ubicRaw);
+
+        Computadora c = null;
+        // Si ubicacion no es un valor del enum, toObject falla y vacía toda la PC.
+        // Evitamos toObject en ese caso y cargamos campos críticos a mano.
+        if (!ubicInvalida) {
+            try {
+                c = doc.toObject(Computadora.class);
+            } catch (RuntimeException ex) {
+                c = null;
+            }
         }
         if (c == null) {
             c = new Computadora();
@@ -417,9 +544,17 @@ public class ComputadoraRepository {
             c.setUuid(doc.getId());
         }
         enriquecerCamposBasicosDesdeDoc(c, doc);
-        c.setUbicacion(Ubicacion.normalizar(c.getUbicacion()));
+        if (!ubicInvalida) {
+            c.setUbicacion(Ubicacion.normalizar(c.getUbicacion()));
+        } else {
+            c.setUbicacion(null);
+        }
         Map<String, Object> data = doc.getData();
         if (data == null) {
+            if (ubicInvalida && (c.getUbicacionStock() == null || c.getUbicacionStock().isBlank())
+                    && ubicRaw != null && !ubicRaw.isBlank()) {
+                c.setUbicacionStock(ubicRaw.trim());
+            }
             return c;
         }
 
@@ -436,6 +571,10 @@ public class ComputadoraRepository {
         // Campos que toObject no carga: se leen a mano del documento.
         if (c.getUbicacionStock() == null) {
             c.setUbicacionStock(doc.getString("ubicacion_stock"));
+        }
+        if (ubicInvalida && (c.getUbicacionStock() == null || c.getUbicacionStock().isBlank())
+                && ubicRaw != null && !ubicRaw.isBlank()) {
+            c.setUbicacionStock(ubicRaw.trim());
         }
         if (c.getAsignacionTipo() == null) {
             String asigTipo = doc.getString("asignacion_tipo");
@@ -502,6 +641,9 @@ public class ComputadoraRepository {
         if (c.getHistorialMigrado() == null) {
             c.setHistorialMigrado(doc.getBoolean("historial_migrado"));
         }
+        if (c.getHorarioUso() == null) {
+            c.setHorarioUso(HorarioUsoMapper.fromFirestoreMap(data.get("horario_uso")));
+        }
 
         return c;
     }
@@ -509,6 +651,18 @@ public class ComputadoraRepository {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> mapaOnull(Object raw) {
         return raw instanceof Map<?, ?> ? (Map<String, Object>) raw : null;
+    }
+
+    static boolean ubicacionNoEsEnumValido(String ubicRaw) {
+        if (ubicRaw == null || ubicRaw.isBlank()) {
+            return false;
+        }
+        try {
+            Ubicacion.valueOf(ubicRaw.trim());
+            return false;
+        } catch (IllegalArgumentException ex) {
+            return true;
+        }
     }
 
     /** Campos de listado que deben existir aunque {@code toObject} falle parcialmente. */
@@ -522,13 +676,48 @@ public class ComputadoraRepository {
         if (c.getArquitectura() == null || c.getArquitectura().isBlank()) {
             c.setArquitectura(doc.getString("arquitectura"));
         }
+        if (c.getCodigoInterno() == null || c.getCodigoInterno().isBlank()) {
+            c.setCodigoInterno(doc.getString("codigo_interno"));
+        }
+        if (c.getSerialEquipo() == null || c.getSerialEquipo().isBlank()) {
+            String serial = doc.getString("serial_equipo");
+            if (serial == null) {
+                serial = doc.getString("serialEquipo");
+            }
+            c.setSerialEquipo(serial);
+        }
+        if (c.getTipoEquipo() == null) {
+            TipoEquipo te = doc.get("tipo_equipo", TipoEquipo.class);
+            if (te != null) {
+                c.setTipoEquipo(te);
+            }
+        }
+        if (c.getEstadoActual() == null) {
+            Estado estado = doc.get("estadoActual", Estado.class);
+            if (estado != null) {
+                c.setEstadoActual(estado);
+            }
+        }
+        if (c.getOrigenAlta() == null) {
+            String origenRaw = doc.getString("origen_alta");
+            if (origenRaw != null && !origenRaw.isBlank()) {
+                try {
+                    c.setOrigenAlta(OrigenAlta.valueOf(origenRaw.trim()));
+                } catch (IllegalArgumentException ignored) {
+                    // valor desconocido
+                }
+            }
+        }
+        if (c.getEnDeposito() == null) {
+            c.setEnDeposito(doc.getBoolean("en_deposito"));
+        }
         if (c.getUbicacion() == null) {
             String ubicRaw = doc.getString("ubicacion");
             if (ubicRaw != null && !ubicRaw.isBlank()) {
                 try {
                     c.setUbicacion(Ubicacion.normalizar(Ubicacion.valueOf(ubicRaw.trim())));
                 } catch (IllegalArgumentException ignored) {
-                    // valor legacy no enum; se deja null
+                    // valor legacy no enum; se deja null (va a ubicacion_stock en documentToComputadora)
                 }
             }
         }

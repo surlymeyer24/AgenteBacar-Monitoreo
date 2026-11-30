@@ -23,6 +23,9 @@ import com.bacarsa.inventario.dto.ComputadoraDTO;
 import com.bacarsa.inventario.dto.ComputadoraListadoDTO;
 import com.bacarsa.inventario.dto.ComputadoraStockUpdateDTO;
 import com.bacarsa.inventario.dto.ComputadoraTimelineItemDTO;
+import com.bacarsa.inventario.dto.HistorialHorarioEventoDTO;
+import com.bacarsa.inventario.dto.HorarioUsoDTO;
+import com.bacarsa.inventario.dto.HorarioUsoMasivoDTO;
 import com.bacarsa.inventario.dto.IngresarStockDTO;
 import com.bacarsa.inventario.dto.MigracionHistorialResultDTO;
 import com.bacarsa.inventario.dto.PerifericoManualDTO;
@@ -36,6 +39,7 @@ import com.bacarsa.inventario.services.ArmadoComboService;
 import com.bacarsa.inventario.services.ComputadoraHistorialService;
 import com.bacarsa.inventario.services.ComputadoraService;
 import com.bacarsa.inventario.services.ComputadoraTimelineService;
+import com.bacarsa.inventario.services.HistorialHorarioService;
 import com.bacarsa.inventario.services.PerifericoManualService;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -50,17 +54,20 @@ public class ComputadoraController {
     private final PerifericoManualService perifericoManualService;
     private final ComputadoraHistorialService historialService;
     private final ComputadoraTimelineService computadoraTimelineService;
+    private final HistorialHorarioService historialHorarioService;
 
     public ComputadoraController(ComputadoraService computadoraService,
                                  ArmadoComboService armadoComboService,
                                  PerifericoManualService perifericoManualService,
                                  ComputadoraHistorialService historialService,
-                                 ComputadoraTimelineService computadoraTimelineService) {
+                                 ComputadoraTimelineService computadoraTimelineService,
+                                 HistorialHorarioService historialHorarioService) {
         this.computadoraService = computadoraService;
         this.armadoComboService = armadoComboService;
         this.perifericoManualService = perifericoManualService;
         this.historialService = historialService;
         this.computadoraTimelineService = computadoraTimelineService;
+        this.historialHorarioService = historialHorarioService;
     }
 
     @GetMapping("/recientes")
@@ -86,15 +93,30 @@ public class ComputadoraController {
     }
 
     @PostMapping("/reporte-agente")
-    public ResponseEntity<ComputadoraDTO> reporteAgente(@RequestBody Map<String, Object> body)
+    public ResponseEntity<?> reporteAgente(@RequestBody Map<String, Object> body)
             throws ExecutionException, InterruptedException {
-        if (body == null || body.get("uuid") == null || String.valueOf(body.get("uuid")).isBlank()) {
-            return ResponseEntity.badRequest().build();
+        boolean sinUuid = body == null || body.get("uuid") == null
+                || String.valueOf(body.get("uuid")).isBlank();
+        boolean sinIdentidad = body == null
+                || (blank(body.get("bios_uuid")) && blank(body.get("biosUuid"))
+                && blank(body.get("motherboard_serial")) && blank(body.get("motherboardSerial"))
+                && blank(body.get("machine_guid")) && blank(body.get("machineGuid"))
+                && blank(body.get("agente_local_id")) && blank(body.get("agenteLocalId"))
+                && blank(body.get("disco_sistema_serial")) && blank(body.get("discoSistemaSerial")));
+        if (sinUuid && sinIdentidad) {
+            return ResponseEntity.badRequest().body(Map.of("error", "uuid o identidad fuerte requerida"));
         }
-        String uuid = String.valueOf(body.get("uuid")).trim();
-        historialService.registrarReporteAgente(body);
-        ComputadoraDTO dto = computadoraService.getByUuid(uuid);
-        return dto == null ? ResponseEntity.notFound().build() : ResponseEntity.ok(dto);
+        com.bacarsa.inventario.dto.ReporteAgenteResultadoDTO resultado = historialService.registrarReporteAgente(body);
+        ComputadoraDTO dto = computadoraService.getByUuid(resultado.getUuid());
+        resultado.setComputadora(dto);
+        if ("CONFLICTO".equals(resultado.getDecision())) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.CONFLICT).body(resultado);
+        }
+        return dto == null ? ResponseEntity.notFound().build() : ResponseEntity.ok(resultado);
+    }
+
+    private static boolean blank(Object v) {
+        return v == null || String.valueOf(v).trim().isEmpty();
     }
 
     @PostMapping("/migracion-historial")
@@ -263,6 +285,42 @@ public class ComputadoraController {
             return ResponseEntity.notFound().build();
         }
         return ResponseEntity.ok(dto);
+    }
+
+    /** POST /api/computadoras/horario-uso-masivo — mismo horario a varias PCs (selección del listado). */
+    @PostMapping("/horario-uso-masivo")
+    public ResponseEntity<Map<String, Integer>> actualizarHorarioUsoMasivo(
+            @Valid @RequestBody HorarioUsoMasivoDTO body)
+            throws ExecutionException, InterruptedException {
+        Map<String, Integer> result = computadoraService.actualizarHorarioUsoMasivo(
+                body.getUuids(), body.getHorario());
+        return ResponseEntity.ok(result);
+    }
+
+    /** POST /api/computadoras/{uuid}/horario-uso — configura franja o 24h (sin renglón FICHA). */
+    @PostMapping("/{uuid}/horario-uso")
+    public ResponseEntity<ComputadoraDTO> actualizarHorarioUso(
+            @PathVariable String uuid,
+            @RequestBody HorarioUsoDTO body)
+            throws ExecutionException, InterruptedException {
+        ComputadoraDTO dto = computadoraService.actualizarHorarioUso(uuid, body);
+        if (dto == null) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(dto);
+    }
+
+    /** GET /api/computadoras/{uuid}/historial-horario — tramos fuera de franja (append-only). */
+    @GetMapping("/{uuid}/historial-horario")
+    public ResponseEntity<List<HistorialHorarioEventoDTO>> historialHorario(
+            @PathVariable String uuid,
+            @RequestParam(name = "limit", defaultValue = "50") int limit)
+            throws ExecutionException, InterruptedException {
+        List<HistorialHorarioEventoDTO> items = historialHorarioService.listar(uuid, Math.min(limit, 200));
+        if (items == null) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(items);
     }
 
     @PostMapping("/{uuid}/comando")

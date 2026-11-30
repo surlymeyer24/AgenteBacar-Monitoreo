@@ -35,7 +35,8 @@ public final class ConciliacionMergeHelper {
     }
 
     private static final List<String> IDENTIDAD_CAMPOS = List.of(
-            "serial_equipo", "motherboard_serial", "bios_uuid", "mac_principal", "asset_tag");
+            "serial_equipo", "motherboard_serial", "bios_uuid", "mac_principal", "asset_tag",
+            "machine_guid", "disco_sistema_serial", "agente_local_id");
 
     private static final List<String> TELEMETRIA_CAMPOS = List.of(
             "ultima_sincronizacion", "ram_total_gb", "procesador", "procesador_detallado",

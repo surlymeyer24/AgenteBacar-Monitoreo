@@ -24,6 +24,9 @@ public final class FichaLectura {
     private final String comentarios;
     private String descripcionCompleta = "";
     private String tipoEquipo = "";
+    private String cpuModelo = "";
+    private Integer ramTotalGb;
+    private String discoResumen = "";
 
     private FichaLectura(
             String coleccion,
@@ -172,14 +175,17 @@ public final class FichaLectura {
         dto.setMarca(marca);
         dto.setModelo(modelo);
         dto.setSerieOImei(serieOImei);
-        dto.setCondicion(condicion);
-        dto.setEstadoDeposito(estadoDeposito);
+        dto.setCondicion(NormalizadorValoresStock.condicion(condicion));
+        dto.setEstadoDeposito(NormalizadorValoresStock.estado(estadoDeposito));
         dto.setFechaIngreso(fechaIngreso);
-        dto.setUbicacion(ubicacion);
+        dto.setUbicacion(NormalizadorValoresStock.ubicacionCodigo(ubicacion));
         dto.setCantidad(cantidad != null ? cantidad : 1);
         dto.setComentarios(comentarios);
         dto.setDescripcionCompleta(descripcionCompleta);
         dto.setTipoEquipo(tipoEquipo);
+        dto.setCpuModelo(cpuModelo);
+        dto.setRamTotalGb(ramTotalGb);
+        dto.setDiscoResumen(discoResumen);
         return dto;
     }
 
@@ -189,6 +195,12 @@ public final class FichaLectura {
 
     void setTipoEquipo(String tipoEquipo) {
         this.tipoEquipo = tipoEquipo != null ? tipoEquipo.trim() : "";
+    }
+
+    void setEspecificacion(String cpuModelo, Integer ramTotalGb, String discoResumen) {
+        this.cpuModelo = cpuModelo != null ? cpuModelo.trim() : "";
+        this.ramTotalGb = ramTotalGb;
+        this.discoResumen = discoResumen != null ? discoResumen.trim() : "";
     }
 
     public String referencia() {

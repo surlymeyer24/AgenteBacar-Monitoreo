@@ -55,6 +55,7 @@ public class ComputadoraMapper {
         dto.setEstadoConexion(computadora.getEstadoConexion());
         dto.setEstadoAgente(mapearEstadoAgente(computadora.getEstadoConexion()));
         dto.setUltimaSincronizacion(formatUltimaSincronizacion(computadora.getUltimaSincronizacion()));
+        dto.setHorarioUso(HorarioUsoMapper.toDTO(computadora.getHorarioUso()));
         dto.setProcesador(ProcesadorMapper.toDTO(
                 computadora.getProcesadorRaw(),
                 computadora.getNucleosFisicos(),

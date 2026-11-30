@@ -72,6 +72,11 @@ public class Computadora {
     @Setter(onMethod_ = @PropertyName("ultima_sincronizacion"))
     private Timestamp ultimaSincronizacion;
 
+    /** Horario de uso esperado (días + franja personalizada o 24h). */
+    @Getter(onMethod_ = @PropertyName("horario_uso"))
+    @Setter(onMethod_ = @PropertyName("horario_uso"))
+    private HorarioUso horarioUso;
+
     @Getter(onMethod_ = @PropertyName("tipo_equipo"))
     @Setter(onMethod_ = @PropertyName("tipo_equipo"))
     private TipoEquipo tipoEquipo;
@@ -180,6 +185,22 @@ public class Computadora {
     @Getter(onMethod_ = @PropertyName("bios_uuid"))
     @Setter(onMethod_ = @PropertyName("bios_uuid"))
     private String biosUuid;
+
+    @Getter(onMethod_ = @PropertyName("machine_guid"))
+    @Setter(onMethod_ = @PropertyName("machine_guid"))
+    private String machineGuid;
+
+    @Getter(onMethod_ = @PropertyName("disco_sistema_serial"))
+    @Setter(onMethod_ = @PropertyName("disco_sistema_serial"))
+    private String discoSistemaSerial;
+
+    @Getter(onMethod_ = @PropertyName("agente_local_id"))
+    @Setter(onMethod_ = @PropertyName("agente_local_id"))
+    private String agenteLocalId;
+
+    @Getter(onMethod_ = @PropertyName("identidad_fuente"))
+    @Setter(onMethod_ = @PropertyName("identidad_fuente"))
+    private String identidadFuente;
 
     @Getter(onMethod_ = @PropertyName("mac_principal"))
     @Setter(onMethod_ = @PropertyName("mac_principal"))

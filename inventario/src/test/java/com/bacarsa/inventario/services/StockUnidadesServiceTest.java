@@ -75,8 +75,10 @@ class StockUnidadesServiceTest {
         assertEquals("celular", service.listar().get(0).getTipo());
         assertEquals("Samsung", service.listar().get(0).getMarca());
         assertEquals("Galaxy A54", service.listar().get(0).getModelo());
-        assertEquals("NUEVO", service.listar().get(0).getCondicion());
-        assertEquals("Sistemas", service.listar().get(0).getUbicacion());
+        // Proyección celular no copia condicion ni area
+        assertEquals("", service.listar().get(0).getCondicion());
+        assertEquals("", service.listar().get(0).getUbicacion());
+        assertEquals("Sin Asignar", service.listar().get(0).getEstadoDeposito());
     }
 
     @Test
@@ -97,7 +99,26 @@ class StockUnidadesServiceTest {
         assertEquals("PC-100", items.get(0).getCodigo());
         assertEquals("desktop", items.get(0).getTipo());
         assertEquals("DEPOSITO CENTRAL", items.get(0).getUbicacion());
+        assertEquals("Sin Asignar", items.get(0).getEstadoDeposito());
+        assertEquals("Usado", items.get(0).getCondicion());
         assertEquals("Core i5 · 16 GB RAM · 512 GB SSD", items.get(0).getDescripcionCompleta());
+    }
+
+    @Test
+    void listar_stockFicha_normalizaEstadoYCondicion() throws Exception {
+        StockFicha ficha = StockFicha.builder()
+                .codigoInterno("TEC-9")
+                .tipo("teclado")
+                .estado("EN_DEPOSITO")
+                .condicion("USADA")
+                .ubicacion("DEPOSITO")
+                .build();
+        when(stockFichaRepository.findAll()).thenReturn(List.of(ficha));
+
+        var dto = service.listar().get(0);
+        assertEquals("Sin Asignar", dto.getEstadoDeposito());
+        assertEquals("Usado", dto.getCondicion());
+        assertEquals("deposito", dto.getUbicacion());
     }
 
     @Test

@@ -37,9 +37,10 @@ class StockProyeccionTest {
         List<UnidadStockDTO> lista = listar(fichas);
 
         assertEquals(8, lista.size());
-        assertUnidad(lista.get(0), "PC-1", "desktop", "", "", "SN-PC", "usada", "En depósito", "", "SISTEMAS");
+        assertUnidad(lista.get(0), "PC-1", "desktop", "", "", "SN-PC", "Usado", "Sin Asignar", "", "SISTEMAS");
         assertUnidad(lista.get(1), "TEC-4", "teclado", "Logitech", "", "SER-TEC", "", "Sin Asignar", "2026-01-02", "sistemas");
-        assertUnidad(lista.get(2), "CEL-2", "celular", "Samsung", "A15", "359999", "usado", "en_stock", "", "sistemas");
+        // Celular: proyección no copia condicion ni area → vacío; estado en_stock → Sin Asignar
+        assertUnidad(lista.get(2), "CEL-2", "celular", "Samsung", "A15", "359999", "", "Sin Asignar", "", "");
         assertUnidad(lista.get(3), "CAM-1", "camara", "Hikvision", "DS-2CD", "", "", "Activa", "2026-03-04", "Ingreso");
         assertUnidad(lista.get(4), "TV-1", "televisor", "LG", "55UP", "SER-TV", "", "activo", "", "");
         assertUnidad(lista.get(5), "RTR-3", "router", "Mikrotik", "hAP", "SER-RTR", "", "Sin Asignar", "2026-04-01", "SISTEMAS");
@@ -102,7 +103,18 @@ class StockProyeccionTest {
         assertEquals("", dto.getModelo());
         assertEquals("", dto.getFechaIngreso());
         assertEquals("SN-NB", dto.getSerieOImei());
-        assertEquals("nueva", dto.getCondicion());
+        assertEquals("Nuevo", dto.getCondicion());
+    }
+
+    @Test
+    void desdeComputadora_prefiereUbicacionStockSobreEnum() {
+        Computadora pc = desktop("pc-ubi", "PC-50");
+        pc.setUbicacion(Ubicacion.SISTEMAS);
+        pc.setUbicacionStock("deposito");
+
+        UnidadStockDTO dto = ProyeccionStock.desdeComputadora(pc).aDto();
+
+        assertEquals("deposito", dto.getUbicacion());
     }
 
     @Test
@@ -166,6 +178,7 @@ class StockProyeccionTest {
         assertFalse(ProyeccionStock.desdePeriferico(conHost).entraEnListado());
         assertTrue(ProyeccionStock.desdePeriferico(asignado).entraEnListado());
         assertEquals("ASIGNADA", ProyeccionStock.desdePeriferico(asignado).getEstadoDeposito());
+        assertEquals("Asignada", ProyeccionStock.desdePeriferico(asignado).aDto().getEstadoDeposito());
         assertTrue(ProyeccionStock.desdePeriferico(libre).entraEnListado());
     }
 
@@ -204,6 +217,32 @@ class StockProyeccionTest {
         assertEquals("PC CLON", ficha.getMarca());
         assertEquals("RYZEN 5 4600G · 8 GB RAM", ficha.getModelo());
         assertEquals(2, ficha.aDto().getCantidad());
+    }
+
+    @Test
+    void pcConSpecMuestraDescripcionYNoInventaPcClon() {
+        PerifericoManual pc = new PerifericoManual();
+        pc.setId("pc-spec");
+        pc.setCodigoInterno("PC-64");
+        pc.setTipo("computadora");
+        pc.setCantidad(1);
+        pc.setUbicacion("deposito");
+        pc.setEstadoActual(estado("Sin Asignar"));
+        EspecificacionStock spec = new EspecificacionStock();
+        spec.setCpuModelo("Ryzen 5 4600G");
+        spec.setRamTotalGb(16);
+        spec.setDiscoResumen("512 GB SSD");
+        pc.setEspecificacionStock(spec);
+
+        FichaLectura ficha = ProyeccionStock.desdePeriferico(pc);
+        UnidadStockDTO dto = ficha.aDto();
+
+        assertEquals("desktop", dto.getTipo());
+        assertEquals("", dto.getMarca());
+        assertEquals("Ryzen 5 4600G · 16 GB RAM · 512 GB SSD", dto.getDescripcionCompleta());
+        assertEquals("Ryzen 5 4600G", dto.getCpuModelo());
+        assertEquals(16, dto.getRamTotalGb());
+        assertEquals("512 GB SSD", dto.getDiscoResumen());
     }
 
     @Test
