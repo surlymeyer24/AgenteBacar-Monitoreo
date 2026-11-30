@@ -17,6 +17,7 @@ public final class ComputadoraListadoFields {
             "estadoActual",
             "estado_conexion",
             "ultima_sincronizacion",
+            "horario_uso",
             "responsable_inventario",
             "anydesk_id",
             "anydesk",

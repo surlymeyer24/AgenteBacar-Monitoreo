@@ -19,6 +19,7 @@ import org.springframework.stereotype.Repository;
 
 import com.bacarsa.inventario.dto.ComputadoraListadoDTO;
 import com.bacarsa.inventario.mapper.ComputadoraListadoMapper;
+import com.bacarsa.inventario.mapper.HorarioUsoMapper;
 import com.bacarsa.inventario.models.Computadora;
 import com.bacarsa.inventario.models.DispositivoAudioFirestore;
 import com.bacarsa.inventario.models.DispositivoUsbFirestore;
@@ -501,6 +502,9 @@ public class ComputadoraRepository {
         }
         if (c.getHistorialMigrado() == null) {
             c.setHistorialMigrado(doc.getBoolean("historial_migrado"));
+        }
+        if (c.getHorarioUso() == null) {
+            c.setHorarioUso(HorarioUsoMapper.fromFirestoreMap(data.get("horario_uso")));
         }
 
         return c;

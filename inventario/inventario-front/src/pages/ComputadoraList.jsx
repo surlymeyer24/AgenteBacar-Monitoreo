@@ -16,6 +16,7 @@ import {
   ChevronRight,
   Check,
   Building2,
+  AlertTriangle,
 } from 'lucide-react';
 import { fetchComputadoras, updateUbicacion, deleteComputadora } from '../api/computadoraApi';
 import { useComputadorasList } from '../context/ComputadorasListContext';
@@ -27,6 +28,7 @@ import {
   MINUTOS_LABEL_UMBRAL_ACTIVO,
   tituloSyncDot,
 } from '../utils/syncActividad';
+import { estaFueraDeHorarioPrendida } from '../utils/horarioUso';
 import {
   StudioLoading,
   StudioError,
@@ -234,9 +236,15 @@ export default function ComputadoraList() {
   const [copiedAnydesk, setCopiedAnydesk] = useState(null);
   const [paginaActual, setPaginaActual] = useState(1);
   const [porPagina, setPorPagina] = useState('todos');
+  const [tickHorario, setTickHorario] = useState(0);
 
   const headerCbRef = useRef(null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const id = setInterval(() => setTickHorario(t => t + 1), 30_000);
+    return () => clearInterval(id);
+  }, []);
 
   function copiarAnydesk(id, e) {
     e.stopPropagation();
@@ -469,6 +477,11 @@ export default function ComputadoraList() {
     return count;
   }, [buscar, filtroUbicacion, filtroTipoEquipo, filtroPreparacion, filtroConexion, incluirLegacy]);
 
+  const cantidadFueraDeHorario = useMemo(() => {
+    void tickHorario;
+    return (computadoras || []).filter(c => estaFueraDeHorarioPrendida(c)).length;
+  }, [computadoras, tickHorario]);
+
   function limpiarFiltros() {
     setBuscar('');
     setFiltroUbicacion('');
@@ -513,6 +526,17 @@ export default function ComputadoraList() {
           </>
         }
       />
+
+      {cantidadFueraDeHorario > 0 && (
+        <div className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-amber-950">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+          <p className="text-xs font-semibold m-0">
+            {cantidadFueraDeHorario === 1
+              ? '1 equipo prendido fuera de horario'
+              : `${cantidadFueraDeHorario} equipos prendidos fuera de horario`}
+          </p>
+        </div>
+      )}
 
       <div className="flex flex-col flex-1 min-h-0 space-y-3">
           {/* TOOLBAR DE FILTROS */}
@@ -721,6 +745,7 @@ export default function ComputadoraList() {
                       const responsable = c.responsableInventario || c.usuarioActual;
                       const so = c.sistemaOperativo || '—';
                       const esLinux = so.toLowerCase().includes('ubuntu') || so.toLowerCase().includes('linux');
+                      const fueraHorario = estaFueraDeHorarioPrendida(c);
 
                       return (
                         <tr
@@ -752,7 +777,18 @@ export default function ComputadoraList() {
                             />
                           </td>
                           <td className="px-3.5 py-3.5 font-bold text-slate-900 text-sm">
-                            {c.hostname ?? '—'}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span>{c.hostname ?? '—'}</span>
+                              {fueraHorario && (
+                                <span
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200"
+                                  title="Prendida fuera del horario configurado"
+                                >
+                                  <AlertTriangle className="w-3 h-3" />
+                                  Fuera de horario
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="px-3.5 py-3.5 text-slate-700 text-sm">
                             <div className="flex items-center gap-2">

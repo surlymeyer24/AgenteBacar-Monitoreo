@@ -20,8 +20,10 @@ import com.bacarsa.inventario.dto.ComputadoraCreateDTO;
 import com.bacarsa.inventario.dto.ComputadoraDTO;
 import com.bacarsa.inventario.dto.ComputadoraListadoDTO;
 import com.bacarsa.inventario.dto.ComputadoraStockUpdateDTO;
+import com.bacarsa.inventario.dto.HorarioUsoDTO;
 import com.bacarsa.inventario.dto.IngresarStockDTO;
 import com.bacarsa.inventario.mapper.ComputadoraMapper;
+import com.bacarsa.inventario.mapper.HorarioUsoMapper;
 import com.bacarsa.inventario.models.Computadora;
 import com.bacarsa.inventario.models.Estado;
 import com.bacarsa.inventario.models.EstadoOperativo;
@@ -435,6 +437,74 @@ public class ComputadoraService {
         Map<String, Object> cuerpo = new LinkedHashMap<>();
         cuerpo.put("responsableInventario", nuevoRIRaw);
         return editarFicha(uuid, cuerpo, uid);
+    }
+
+    /**
+     * Guarda {@code horario_uso} con merge (sin renglón de historial FICHA).
+     * @return null si la PC no existe
+     */
+    public ComputadoraDTO actualizarHorarioUso(String uuid, HorarioUsoDTO body)
+            throws ExecutionException, InterruptedException {
+        if (computadoraRepository.findByUuid(uuid) == null) {
+            return null;
+        }
+        HorarioUsoDTO normalizado = validarYNormalizarHorarioUso(body);
+        Map<String, Object> updates = new LinkedHashMap<>();
+        updates.put("horario_uso", HorarioUsoMapper.toFirestoreMap(normalizado));
+        computadoraRepository.mergeUpdates(uuid, updates);
+        return getByUuid(uuid);
+    }
+
+    static HorarioUsoDTO validarYNormalizarHorarioUso(HorarioUsoDTO body) {
+        if (body == null) {
+            throw new IllegalArgumentException("El cuerpo de horario de uso es obligatorio");
+        }
+        String modoRaw = body.getModo() == null ? "" : body.getModo().trim().toLowerCase();
+        if ("personalizado".equals(modoRaw)) {
+            modoRaw = "franja";
+        }
+        if (!"franja".equals(modoRaw) && !"24h".equals(modoRaw)) {
+            throw new IllegalArgumentException("modo debe ser \"franja\" o \"24h\"");
+        }
+        HorarioUsoDTO out = new HorarioUsoDTO();
+        out.setModo(modoRaw);
+        String zona = body.getZona() == null || body.getZona().isBlank()
+                ? HorarioUsoMapper.ZONA_DEFAULT
+                : body.getZona().trim();
+        out.setZona(zona);
+
+        if ("24h".equals(modoRaw)) {
+            out.setDias(List.of());
+            out.setDesde(null);
+            out.setHasta(null);
+            return out;
+        }
+
+        List<Integer> dias = body.getDias() == null ? List.of() : body.getDias().stream()
+                .filter(d -> d != null && d >= 1 && d <= 7)
+                .distinct()
+                .sorted()
+                .toList();
+        if (dias.isEmpty()) {
+            throw new IllegalArgumentException("En modo franja hay que indicar al menos un día (1=lun … 7=dom)");
+        }
+        String desde = normalizarHoraHhMm(body.getDesde(), "desde");
+        String hasta = normalizarHoraHhMm(body.getHasta(), "hasta");
+        out.setDias(dias);
+        out.setDesde(desde);
+        out.setHasta(hasta);
+        return out;
+    }
+
+    private static String normalizarHoraHhMm(String raw, String campo) {
+        if (raw == null || raw.isBlank()) {
+            throw new IllegalArgumentException("El campo \"" + campo + "\" es obligatorio en modo franja (HH:mm)");
+        }
+        String s = raw.trim();
+        if (!s.matches("^([01]\\d|2[0-3]):[0-5]\\d$")) {
+            throw new IllegalArgumentException("El campo \"" + campo + "\" debe ser HH:mm (00:00–23:59)");
+        }
+        return s;
     }
 
     private static void validarUbicacionSiViene(String ubicacionRaw) {

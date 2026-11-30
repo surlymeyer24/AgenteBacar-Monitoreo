@@ -9,17 +9,21 @@ Ficha de PC: alta, edición de inventario, estados operativos (asignada, depósi
 ## Dónde buscar
 
 - `inventario/src/main/java/com/bacarsa/inventario/controller/ComputadoraController.java`
-- `inventario/src/main/java/com/bacarsa/inventario/services/ComputadoraService.java` — `cambiarEstado` (regla de baja), `ingresarStock`
+- `inventario/src/main/java/com/bacarsa/inventario/services/ComputadoraService.java` — `cambiarEstado` (regla de baja), `ingresarStock`, `actualizarHorarioUso`
 - `inventario/src/main/java/com/bacarsa/inventario/services/ComputadoraHistorialService.java`
 - `inventario/src/main/java/com/bacarsa/inventario/historial/ComputadoraHistorialReglas.java`
 - `inventario/src/main/java/com/bacarsa/inventario/repository/ComputadoraRepository.java`
-- `inventario/src/main/java/com/bacarsa/inventario/models/Computadora.java`, `EstadoOperativo.java`
-- `inventario/src/main/java/com/bacarsa/inventario/dto/CambiarEstadoDTO.java`
+- `inventario/src/main/java/com/bacarsa/inventario/models/Computadora.java`, `HorarioUso.java`, `EstadoOperativo.java`
+- `inventario/src/main/java/com/bacarsa/inventario/dto/CambiarEstadoDTO.java`, `HorarioUsoDTO.java`
+- `inventario/src/main/java/com/bacarsa/inventario/mapper/HorarioUsoMapper.java`
 - `inventario/inventario-front/src/pages/ComputadoraDetail.jsx`
+- `inventario/inventario-front/src/pages/ComputadoraList.jsx` — badge/KPI «fuera de horario»
 - `inventario/inventario-front/src/pages/ComputadoraNueva.jsx`
 - `inventario/inventario-front/src/pages/ComputadoraAsignaciones.jsx`
 - `inventario/inventario-front/src/components/AsignacionesBoard.jsx` — cambio de estado por fila («En Reparación» = `EN_MANTENIMIENTO`, «Retirada» = `BAJA`)
-- `inventario/inventario-front/src/api/computadoraApi.js`
+- `inventario/inventario-front/src/api/computadoraApi.js` — `updateHorarioUso`
+- `inventario/inventario-front/src/utils/horarioUso.js` — evaluación en vivo (usa `esSyncActivo`)
+- `inventario/inventario-front/src/utils/syncActividad.js`
 - Tests: `historial/ComputadoraHistorialReglasTest.java`, `services/ComputadoraServiceTest.java`, `services/ComputadoraServiceIngresoStockTest.java`
 - Contrato: `docs/plan-historial-cambios.md`
 
@@ -34,6 +38,7 @@ Ficha de PC: alta, edición de inventario, estados operativos (asignada, depósi
 
 - Alta, edición de ficha, cambio de estado y baja lógica de la PC
 - Modelo `historial` en el documento de la computadora
+- Horario de uso (`horario_uso` en Firestore) y `POST /api/computadoras/{uuid}/horario-uso`
 - Detalle de la PC y su API (`/api/computadoras`)
 - Migración por lotes `POST /api/computadoras/migracion-historial`
 - Llegada del primer reporte: `MatchingDeteccionService.registrarLlegadaDeReporte` y `POST /api/computadoras/reporte-agente`
@@ -58,3 +63,4 @@ Lo usan el listado, el detalle, el ingreso a stock de una PC, asignaciones, repo
 - El renglón vive en `historial` del mismo documento. Si esa lista no entra en la transacción, la ficha no cambia. La fecha y el autor salen del servidor y del token. Un reporte posterior del agente no agrega renglón `FICHA` ni `ESTADO`.
 - `BAJA` solo se acepta si el estado actual es `EN_MANTENIMIENTO` y hay motivo. Lo valida `ComputadoraService.cambiarEstado` antes de escribir. En `AsignacionesBoard` la opción «Retirada (Dar de baja)» aparece en reparación (y en una PC que ya está en baja).
 - `SIN_ASIGNAR` es la vuelta de operativo a stock disponible. Al ingresar a depósito la PC recibe `codigo_interno` PC-N/NB-N si no tenía.
+- `horario_uso`: merge dedicado (sin renglón FICHA). Modo `24h` | `personalizado`; días 1=lun…7=dom; `hora_inicio`/`hora_fin` HH:mm; zona IANA. Sin config = tratar como 24h (sin alerta). Alerta en vivo solo en front: `esSyncActivo` ∧ `personalizado` ∧ fuera de franja.

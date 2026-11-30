@@ -5,6 +5,7 @@ import {
   fetchComputadora,
   updateEstado,
   updateFicha,
+  updateHorarioUso,
   sacarDePipeline,
 } from '../api/computadoraApi';
 import { useOptionalComputadorasList } from '../context/ComputadorasListContext';
@@ -12,6 +13,12 @@ import { useCatalogo, opcionesEnumCatalogo, labelDeCatalogo } from '../hooks/use
 import { labelUbicacion } from '../constants/ubicaciones';
 import { textoConexionAgente } from '../utils/estadoConexion';
 import { filtrarUsbParaInventario, filtrarAudioParaInventario } from '../utils/perifericos';
+import {
+  DIAS_SEMANA,
+  ZONA_HORARIO_DEFAULT,
+  estaFueraDeHorarioPrendida,
+  resumenHorarioUso,
+} from '../utils/horarioUso';
 import WriteGate from '../components/WriteGate';
 import ComputadoraPerifericosSection from '../components/ComputadoraPerifericosSection';
 import ComputadoraStockPerifericosBlock from '../components/ComputadoraStockPerifericosBlock';
@@ -22,7 +29,7 @@ import { StockEstadosUnidad, StockEstadoLeyenda } from '../components/StockEstad
 import { labelsEnumCatalogo } from '../hooks/useCatalogo';
 import { getComputerRamDetails } from '../utils/ramHelpers';
 import {
-  Trash2, Info, Monitor, CheckCircle, Clock, User, Building2, ChevronLeft, Laptop, SlidersHorizontal, ShieldCheck, Package, Edit2
+  Trash2, Info, Monitor, CheckCircle, Clock, User, Building2, ChevronLeft, Laptop, SlidersHorizontal, ShieldCheck, Package, Edit2, AlertTriangle
 } from 'lucide-react';
 import { StudioLoading, StudioError } from '../components/studio/StudioUi';
 import ArmarComboModal, { BaselineEsperadoBlock, EspecificacionEsperadaBlock } from '../components/ArmarComboModal';
@@ -136,6 +143,30 @@ const ESTADO_CONCILIACION_MAP = {
   DISCREPANCIA: { label: 'Discrepancia', cls: 'bg-red-900/40 text-red-300 border border-red-700/50' },
 };
 
+const HORARIO_VACIO = {
+  modo: 'franja',
+  dias: [1, 2, 3, 4, 5],
+  desde: '08:00',
+  hasta: '18:00',
+  zona: ZONA_HORARIO_DEFAULT,
+};
+
+function horarioFormFromPc(data) {
+  const h = data?.horarioUso ?? data?.horario_uso;
+  if (!h) return { ...HORARIO_VACIO };
+  const raw = String(h.modo ?? 'franja').toLowerCase();
+  const modo = raw === '24h' ? '24h' : 'franja';
+  return {
+    modo,
+    dias: Array.isArray(h.dias) && h.dias.length
+      ? h.dias.map(Number).filter(d => d >= 1 && d <= 7)
+      : [...HORARIO_VACIO.dias],
+    desde: h.desde || h.horaInicio || h.hora_inicio || HORARIO_VACIO.desde,
+    hasta: h.hasta || h.horaFin || h.hora_fin || HORARIO_VACIO.hasta,
+    zona: h.zona || ZONA_HORARIO_DEFAULT,
+  };
+}
+
 function ComputadoraDetail() {
   const { uuid } = useParams();
   const navigate = useNavigate();
@@ -174,6 +205,10 @@ function ComputadoraDetail() {
   const [copiedAnydesk, setCopiedAnydesk] = useState(false);
   const [armarComboOpen, setArmarComboOpen] = useState(false);
   const [sacandoPipeline, setSacandoPipeline] = useState(false);
+  const [horarioForm, setHorarioForm] = useState(() => ({ ...HORARIO_VACIO }));
+  const [guardandoHorario, setGuardandoHorario] = useState(false);
+  const [msgHorario, setMsgHorario] = useState(null);
+  const [tickHorario, setTickHorario] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -193,6 +228,7 @@ function ComputadoraDetail() {
             tipoEquipo: data.tipoEquipo ?? '',
             condicion: data.condicion ?? '',
           });
+          setHorarioForm(horarioFormFromPc(data));
           mergeEnListadoRef.current?.(data);
         }
       })
@@ -204,6 +240,11 @@ function ComputadoraDetail() {
       });
     return () => { cancelled = true; };
   }, [uuid]);
+
+  useEffect(() => {
+    const id = setInterval(() => setTickHorario(t => t + 1), 30_000);
+    return () => clearInterval(id);
+  }, []);
 
   if (cargando) return <StudioLoading />;
   if (error) return <StudioError message={error} />;
@@ -251,7 +292,43 @@ function ComputadoraDetail() {
       tipoEquipo: data.tipoEquipo ?? '',
       condicion: data.condicion ?? '',
     });
+    setHorarioForm(horarioFormFromPc(data));
     listado?.mergeEnListado?.(data);
+  }
+
+  function toggleDiaHorario(dia) {
+    setHorarioForm(f => {
+      const set = new Set(f.dias);
+      if (set.has(dia)) set.delete(dia);
+      else set.add(dia);
+      return { ...f, dias: [...set].sort((a, b) => a - b) };
+    });
+  }
+
+  function guardarHorario(e) {
+    e?.preventDefault();
+    setGuardandoHorario(true);
+    setMsgHorario(null);
+    const body = horarioForm.modo === '24h'
+      ? { modo: '24h', zona: horarioForm.zona || ZONA_HORARIO_DEFAULT }
+      : {
+          modo: 'franja',
+          dias: horarioForm.dias,
+          desde: horarioForm.desde,
+          hasta: horarioForm.hasta,
+          zona: horarioForm.zona || ZONA_HORARIO_DEFAULT,
+        };
+    updateHorarioUso(uuid, body)
+      .then(data => {
+        if (data) {
+          aplicarFicha(data);
+          setMsgHorario(null);
+        } else {
+          setMsgHorario('No se encontró la computadora');
+        }
+      })
+      .catch(err => setMsgHorario(err?.message || 'No se pudo guardar el horario de uso'))
+      .finally(() => setGuardandoHorario(false));
   }
 
   function guardarFicha(e) {
@@ -330,6 +407,8 @@ function ComputadoraDetail() {
   const conexionTexto = textoConexionAgente(c);
   const isActivo = conexionTexto?.toLowerCase().includes('activ');
   const esNotebook = String(c.tipoEquipo ?? '').trim().toLowerCase() === 'notebook';
+  void tickHorario;
+  const fueraDeHorario = estaFueraDeHorarioPrendida(c);
 
   const countMonitores = c.perifericos?.monitores?.length ?? 0;
   const countImpresoras = c.perifericos?.impresoras?.length ?? 0;
@@ -457,6 +536,18 @@ function ComputadoraDetail() {
           </WriteGate>
         </div>
       </div>
+
+      {fueraDeHorario && (
+        <div className="mx-6 mt-4 shrink-0 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950">
+          <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <p className="text-sm font-bold m-0">Fuera de horario</p>
+            <p className="text-xs m-0 mt-0.5 text-amber-800">
+              Sync activo fuera del horario configurado ({resumenHorarioUso(c.horarioUso)}).
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Sub-tab selection bar */}
       <div className="flex border-b border-slate-200 bg-white px-8 shrink-0 gap-1 overflow-x-auto">
@@ -817,6 +908,103 @@ function ComputadoraDetail() {
                 </button>
               </div>
             </div>
+
+            <form onSubmit={guardarHorario} className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
+              <div>
+                <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wide">Horario de uso</h4>
+                <p className="text-[10px] text-slate-400 mt-0.5">
+                  Si la PC está prendida (sync activo) fuera de este horario, el panel muestra alerta en vivo. Sin config o modo 24h: nunca alerta.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-lg max-w-md">
+                <button
+                  type="button"
+                  onClick={() => setHorarioForm(f => ({ ...f, modo: 'franja' }))}
+                  className={`py-1.5 px-3 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                    horarioForm.modo === 'franja'
+                      ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Franja horaria
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHorarioForm(f => ({ ...f, modo: '24h' }))}
+                  className={`py-1.5 px-3 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                    horarioForm.modo === '24h'
+                      ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  24 horas
+                </button>
+              </div>
+
+              {horarioForm.modo === 'franja' && (
+                <div className="space-y-3">
+                  <div>
+                    <span className="font-extrabold text-slate-700 block text-xs mb-1.5">Días</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {DIAS_SEMANA.map(d => {
+                        const on = horarioForm.dias.includes(d.value);
+                        return (
+                          <button
+                            key={d.value}
+                            type="button"
+                            onClick={() => toggleDiaHorario(d.value)}
+                            className={`px-2.5 py-1 rounded-md text-xs font-bold border cursor-pointer ${
+                              on
+                                ? 'bg-blue-50 text-[#0c66e4] border-blue-200'
+                                : 'bg-slate-50 text-slate-500 border-slate-200'
+                            }`}
+                          >
+                            {d.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 max-w-sm">
+                    <label className="space-y-1">
+                      <span className="font-extrabold text-slate-700 block text-xs">Desde</span>
+                      <input
+                        type="time"
+                        value={horarioForm.desde}
+                        onChange={e => setHorarioForm(f => ({ ...f, desde: e.target.value }))}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 font-semibold text-slate-700 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0c66e4]"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="font-extrabold text-slate-700 block text-xs">Hasta</span>
+                      <input
+                        type="time"
+                        value={horarioForm.hasta}
+                        onChange={e => setHorarioForm(f => ({ ...f, hasta: e.target.value }))}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 font-semibold text-slate-700 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0c66e4]"
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              <p className="text-[10px] text-slate-400 m-0">
+                Zona: {horarioForm.zona || ZONA_HORARIO_DEFAULT}
+                {c.horarioUso ? ` · Actual: ${resumenHorarioUso(c.horarioUso)}` : ' · Sin horario guardado'}
+              </p>
+
+              {msgHorario && <p className="text-xs text-red-600 m-0">{msgHorario}</p>}
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={guardandoHorario || (horarioForm.modo === 'franja' && horarioForm.dias.length === 0)}
+                  className="px-4 py-2 bg-[#0c66e4] hover:bg-[#0055cc] disabled:opacity-50 text-white font-bold text-xs rounded-lg transition-colors cursor-pointer"
+                >
+                  {guardandoHorario ? 'Guardando...' : 'Guardar horario'}
+                </button>
+              </div>
+            </form>
             </WriteGate>
 
             {/* HISTORIAL DE ESTADOS (IT) */}

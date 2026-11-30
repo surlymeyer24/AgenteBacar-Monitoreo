@@ -26,6 +26,8 @@ public class ComputadoraDTO {
     private String estadoConexion;
     /** ISO-8601 generado en el mapper desde `Timestamp` de Firestore. */
     private String ultimaSincronizacion;
+    /** Horario de uso esperado (días + franja personalizada o 24h). */
+    private HorarioUsoDTO horarioUso;
     private ProcesadorDTO procesador;
     private RamPlacaDTO ramPlaca;
     private Double ramTotalGb;

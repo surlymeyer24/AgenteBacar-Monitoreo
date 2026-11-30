@@ -23,6 +23,7 @@ import com.bacarsa.inventario.dto.ComputadoraDTO;
 import com.bacarsa.inventario.dto.ComputadoraListadoDTO;
 import com.bacarsa.inventario.dto.ComputadoraStockUpdateDTO;
 import com.bacarsa.inventario.dto.ComputadoraTimelineItemDTO;
+import com.bacarsa.inventario.dto.HorarioUsoDTO;
 import com.bacarsa.inventario.dto.IngresarStockDTO;
 import com.bacarsa.inventario.dto.MigracionHistorialResultDTO;
 import com.bacarsa.inventario.dto.PerifericoManualDTO;
@@ -259,6 +260,19 @@ public class ComputadoraController {
                 body != null ? body.getResponsableInventario() : null,
                 uid(request)
         );
+        if (dto == null) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(dto);
+    }
+
+    /** POST /api/computadoras/{uuid}/horario-uso — configura franja o 24h (sin renglón FICHA). */
+    @PostMapping("/{uuid}/horario-uso")
+    public ResponseEntity<ComputadoraDTO> actualizarHorarioUso(
+            @PathVariable String uuid,
+            @RequestBody HorarioUsoDTO body)
+            throws ExecutionException, InterruptedException {
+        ComputadoraDTO dto = computadoraService.actualizarHorarioUso(uuid, body);
         if (dto == null) {
             return ResponseEntity.notFound().build();
         }
