@@ -19,6 +19,7 @@ import org.springframework.stereotype.Repository;
 
 import com.bacarsa.inventario.dto.ComputadoraListadoDTO;
 import com.bacarsa.inventario.mapper.ComputadoraListadoMapper;
+import com.bacarsa.inventario.mapper.HorarioUsoMapper;
 import com.bacarsa.inventario.models.Computadora;
 import com.bacarsa.inventario.models.DispositivoAudioFirestore;
 import com.bacarsa.inventario.models.DispositivoUsbFirestore;
@@ -60,17 +61,89 @@ public class ComputadoraRepository {
     private final Firestore firestore;
     private final String collectionName;
     private final String programasSubcollection;
+    private final String historialHorarioSubcollection;
     private final String tareasCollection;
 
     public ComputadoraRepository(Firestore firestore,
                                   @Value("${firebase.collection.computadoras}") String collectionName,
                                   @Value("${firebase.subcollection.computadora-programas:programas}")
                                   String programasSubcollection,
+                                  @Value("${firebase.subcollection.computadora-historial-horario:historial_horario}")
+                                  String historialHorarioSubcollection,
                                   @Value("${firebase.collection.tareas}") String tareasCollection) {
         this.firestore = firestore;
         this.collectionName = collectionName;
         this.programasSubcollection = programasSubcollection;
+        this.historialHorarioSubcollection = historialHorarioSubcollection;
         this.tareasCollection = tareasCollection;
+    }
+
+    private CollectionReference historialHorarioRef(String uuid) {
+        return firestore.collection(collectionName).document(uuid).collection(historialHorarioSubcollection);
+    }
+
+    /** Evento abierto (estado=abierto) más reciente, o null. */
+    public DocumentSnapshot findHistorialHorarioAbierto(String uuid)
+            throws ExecutionException, InterruptedException {
+        QuerySnapshot snap = historialHorarioRef(uuid)
+                .whereEqualTo("estado", "abierto")
+                .limit(5)
+                .get()
+                .get();
+        DocumentSnapshot best = null;
+        for (QueryDocumentSnapshot doc : snap.getDocuments()) {
+            if (best == null) {
+                best = doc;
+                continue;
+            }
+            Timestamp a = best.getTimestamp("inicio");
+            Timestamp b = doc.getTimestamp("inicio");
+            if (a == null || (b != null && b.compareTo(a) > 0)) {
+                best = doc;
+            }
+        }
+        return best;
+    }
+
+    public String createHistorialHorarioEvento(String uuid, Map<String, Object> data)
+            throws ExecutionException, InterruptedException {
+        DocumentReference ref = historialHorarioRef(uuid).document();
+        Map<String, Object> payload = new LinkedHashMap<>(data);
+        payload.put("id", ref.getId());
+        ref.set(payload).get();
+        return ref.getId();
+    }
+
+    public void updateHistorialHorarioEvento(String uuid, String eventoId, Map<String, Object> updates)
+            throws ExecutionException, InterruptedException {
+        if (updates == null || updates.isEmpty()) {
+            return;
+        }
+        historialHorarioRef(uuid).document(eventoId).set(updates, com.google.cloud.firestore.SetOptions.merge()).get();
+    }
+
+    public List<QueryDocumentSnapshot> listHistorialHorario(String uuid, int limit)
+            throws ExecutionException, InterruptedException {
+        int lim = Math.max(1, Math.min(limit, 200));
+        return historialHorarioRef(uuid)
+                .orderBy("inicio", Query.Direction.DESCENDING)
+                .limit(lim)
+                .get()
+                .get()
+                .getDocuments();
+    }
+
+    /** PCs con horario personalizado (candidatas a alerta). */
+    public List<Computadora> findConHorarioPersonalizado() throws ExecutionException, InterruptedException {
+        QuerySnapshot snap = firestore.collection(collectionName)
+                .whereEqualTo("horario_uso.modo", "personalizado")
+                .get()
+                .get();
+        List<Computadora> result = new ArrayList<>();
+        for (QueryDocumentSnapshot doc : snap.getDocuments()) {
+            result.add(documentToComputadora(doc));
+        }
+        return result;
     }
 
     @Cacheable(value = "computadoras-gordo", sync = true)
@@ -189,6 +262,15 @@ public class ComputadoraRepository {
             int end = Math.min(i + batchMax, progDocs.size());
             for (int j = i; j < end; j++) {
                 batch.delete(progDocs.get(j).getReference());
+            }
+            batch.commit().get();
+        }
+        List<QueryDocumentSnapshot> horarioDocs = historialHorarioRef(uuid).get().get().getDocuments();
+        for (int i = 0; i < horarioDocs.size(); i += batchMax) {
+            WriteBatch batch = firestore.batch();
+            int end = Math.min(i + batchMax, horarioDocs.size());
+            for (int j = i; j < end; j++) {
+                batch.delete(horarioDocs.get(j).getReference());
             }
             batch.commit().get();
         }
@@ -501,6 +583,9 @@ public class ComputadoraRepository {
         }
         if (c.getHistorialMigrado() == null) {
             c.setHistorialMigrado(doc.getBoolean("historial_migrado"));
+        }
+        if (c.getHorarioUso() == null) {
+            c.setHorarioUso(HorarioUsoMapper.fromFirestoreMap(data.get("horario_uso")));
         }
 
         return c;

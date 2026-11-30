@@ -3,8 +3,10 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   fetchComputadora,
+  fetchHistorialHorario,
   updateEstado,
   updateFicha,
+  updateHorarioUso,
   sacarDePipeline,
 } from '../api/computadoraApi';
 import { useOptionalComputadorasList } from '../context/ComputadorasListContext';
@@ -12,6 +14,12 @@ import { useCatalogo, opcionesEnumCatalogo, labelDeCatalogo } from '../hooks/use
 import { labelUbicacion } from '../constants/ubicaciones';
 import { textoConexionAgente } from '../utils/estadoConexion';
 import { filtrarUsbParaInventario, filtrarAudioParaInventario } from '../utils/perifericos';
+import {
+  DIAS_SEMANA,
+  ZONA_HORARIO_DEFAULT,
+  estaFueraDeHorarioPrendida,
+  resumenHorarioUso,
+} from '../utils/horarioUso';
 import WriteGate from '../components/WriteGate';
 import ComputadoraPerifericosSection from '../components/ComputadoraPerifericosSection';
 import ComputadoraStockPerifericosBlock from '../components/ComputadoraStockPerifericosBlock';
@@ -22,7 +30,7 @@ import { StockEstadosUnidad, StockEstadoLeyenda } from '../components/StockEstad
 import { labelsEnumCatalogo } from '../hooks/useCatalogo';
 import { getComputerRamDetails } from '../utils/ramHelpers';
 import {
-  Trash2, Info, Monitor, CheckCircle, Clock, User, Building2, ChevronLeft, Laptop, SlidersHorizontal, ShieldCheck, Package, Edit2
+  Trash2, Info, Monitor, CheckCircle, Clock, User, Building2, ChevronLeft, Laptop, SlidersHorizontal, ShieldCheck, Package, Edit2, AlertTriangle
 } from 'lucide-react';
 import { StudioLoading, StudioError } from '../components/studio/StudioUi';
 import ArmarComboModal, { BaselineEsperadoBlock, EspecificacionEsperadaBlock } from '../components/ArmarComboModal';
@@ -136,6 +144,30 @@ const ESTADO_CONCILIACION_MAP = {
   DISCREPANCIA: { label: 'Discrepancia', cls: 'bg-red-900/40 text-red-300 border border-red-700/50' },
 };
 
+const HORARIO_VACIO = {
+  modo: '24h',
+  dias: [1, 2, 3, 4, 5],
+  horaInicio: '08:00',
+  horaFin: '18:00',
+  zona: ZONA_HORARIO_DEFAULT,
+};
+
+function horarioFormFromPc(data) {
+  const h = data?.horarioUso ?? data?.horario_uso;
+  if (!h) return { ...HORARIO_VACIO };
+  const raw = String(h.modo ?? '24h').toLowerCase();
+  const modo = raw === 'personalizado' || raw === 'franja' ? 'personalizado' : '24h';
+  return {
+    modo,
+    dias: Array.isArray(h.dias) && h.dias.length
+      ? h.dias.map(Number).filter(d => d >= 1 && d <= 7)
+      : [...HORARIO_VACIO.dias],
+    horaInicio: h.horaInicio || h.hora_inicio || h.desde || HORARIO_VACIO.horaInicio,
+    horaFin: h.horaFin || h.hora_fin || h.hasta || HORARIO_VACIO.horaFin,
+    zona: h.zona || ZONA_HORARIO_DEFAULT,
+  };
+}
+
 function ComputadoraDetail() {
   const { uuid } = useParams();
   const navigate = useNavigate();
@@ -174,6 +206,21 @@ function ComputadoraDetail() {
   const [copiedAnydesk, setCopiedAnydesk] = useState(false);
   const [armarComboOpen, setArmarComboOpen] = useState(false);
   const [sacandoPipeline, setSacandoPipeline] = useState(false);
+  const [horarioForm, setHorarioForm] = useState(() => ({ ...HORARIO_VACIO }));
+  const [guardandoHorario, setGuardandoHorario] = useState(false);
+  const [msgHorario, setMsgHorario] = useState(null);
+  const [tickHorario, setTickHorario] = useState(0);
+  const [historialHorario, setHistorialHorario] = useState([]);
+  const [cargandoHistorialHorario, setCargandoHistorialHorario] = useState(false);
+
+  function cargarHistorialHorario(pcUuid) {
+    if (!pcUuid) return;
+    setCargandoHistorialHorario(true);
+    fetchHistorialHorario(pcUuid, 50)
+      .then(rows => setHistorialHorario(Array.isArray(rows) ? rows : []))
+      .catch(() => setHistorialHorario([]))
+      .finally(() => setCargandoHistorialHorario(false));
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -193,7 +240,9 @@ function ComputadoraDetail() {
             tipoEquipo: data.tipoEquipo ?? '',
             condicion: data.condicion ?? '',
           });
+          setHorarioForm(horarioFormFromPc(data));
           mergeEnListadoRef.current?.(data);
+          cargarHistorialHorario(uuid);
         }
       })
       .catch(() => {
@@ -204,6 +253,11 @@ function ComputadoraDetail() {
       });
     return () => { cancelled = true; };
   }, [uuid]);
+
+  useEffect(() => {
+    const id = setInterval(() => setTickHorario(t => t + 1), 30_000);
+    return () => clearInterval(id);
+  }, []);
 
   if (cargando) return <StudioLoading />;
   if (error) return <StudioError message={error} />;
@@ -251,7 +305,44 @@ function ComputadoraDetail() {
       tipoEquipo: data.tipoEquipo ?? '',
       condicion: data.condicion ?? '',
     });
+    setHorarioForm(horarioFormFromPc(data));
     listado?.mergeEnListado?.(data);
+  }
+
+  function toggleDiaHorario(dia) {
+    setHorarioForm(f => {
+      const set = new Set(f.dias);
+      if (set.has(dia)) set.delete(dia);
+      else set.add(dia);
+      return { ...f, dias: [...set].sort((a, b) => a - b) };
+    });
+  }
+
+  function guardarHorario(e) {
+    e?.preventDefault();
+    setGuardandoHorario(true);
+    setMsgHorario(null);
+    const body = horarioForm.modo === '24h'
+      ? { modo: '24h', zona: horarioForm.zona || ZONA_HORARIO_DEFAULT }
+      : {
+          modo: 'personalizado',
+          dias: horarioForm.dias,
+          horaInicio: horarioForm.horaInicio,
+          horaFin: horarioForm.horaFin,
+          zona: horarioForm.zona || ZONA_HORARIO_DEFAULT,
+        };
+    updateHorarioUso(uuid, body)
+      .then(data => {
+        if (data) {
+          aplicarFicha(data);
+          setMsgHorario(null);
+          cargarHistorialHorario(uuid);
+        } else {
+          setMsgHorario('No se encontró la computadora');
+        }
+      })
+      .catch(err => setMsgHorario(err?.message || 'No se pudo guardar el horario de uso'))
+      .finally(() => setGuardandoHorario(false));
   }
 
   function guardarFicha(e) {
@@ -330,6 +421,8 @@ function ComputadoraDetail() {
   const conexionTexto = textoConexionAgente(c);
   const isActivo = conexionTexto?.toLowerCase().includes('activ');
   const esNotebook = String(c.tipoEquipo ?? '').trim().toLowerCase() === 'notebook';
+  void tickHorario;
+  const fueraDeHorario = estaFueraDeHorarioPrendida(c);
 
   const countMonitores = c.perifericos?.monitores?.length ?? 0;
   const countImpresoras = c.perifericos?.impresoras?.length ?? 0;
@@ -458,6 +551,18 @@ function ComputadoraDetail() {
         </div>
       </div>
 
+      {fueraDeHorario && (
+        <div className="mx-6 mt-4 shrink-0 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950">
+          <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <p className="text-sm font-bold m-0">Fuera de horario</p>
+            <p className="text-xs m-0 mt-0.5 text-amber-800">
+              Sync activo fuera del horario configurado ({resumenHorarioUso(c.horarioUso)}).
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Sub-tab selection bar */}
       <div className="flex border-b border-slate-200 bg-white px-8 shrink-0 gap-1 overflow-x-auto">
         <button 
@@ -495,11 +600,19 @@ function ComputadoraDetail() {
           Inventario / Asignación
         </button>
         <button
-          onClick={() => setSolapa('historial')}
+          onClick={() => {
+            setSolapa('historial');
+            cargarHistorialHorario(uuid);
+          }}
           className={`py-4 px-4 text-base font-bold border-b-2 transition-all shrink-0 flex items-center gap-1.5 ${solapa === 'historial' ? 'border-[#0c66e4] text-[#0c66e4] font-extrabold' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
         >
           <Clock className="w-4 h-4" />
           Historial
+          {historialHorario.length > 0 && (
+            <span className="ml-1 px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-200">
+              {historialHorario.length}
+            </span>
+          )}
         </button>
       </div>
 
@@ -817,7 +930,108 @@ function ComputadoraDetail() {
                 </button>
               </div>
             </div>
+
+            <form onSubmit={guardarHorario} className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
+              <div>
+                <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wide">Horario de uso</h4>
+                <p className="text-[10px] text-slate-400 mt-0.5">
+                  Si la PC está prendida (sync activo) fuera de este horario: alerta en vivo y se guarda un tramo en el historial (job cada ~5 min). Sin config o 24h: nunca alerta.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-lg max-w-md">
+                <button
+                  type="button"
+                  onClick={() => setHorarioForm(f => ({ ...f, modo: 'personalizado' }))}
+                  className={`py-1.5 px-3 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                    horarioForm.modo === 'personalizado'
+                      ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Horario personalizado
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHorarioForm(f => ({ ...f, modo: '24h' }))}
+                  className={`py-1.5 px-3 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                    horarioForm.modo === '24h'
+                      ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  24 horas
+                </button>
+              </div>
+
+              {horarioForm.modo === 'personalizado' && (
+                <div className="space-y-3">
+                  <div>
+                    <span className="font-extrabold text-slate-700 block text-xs mb-1.5">Días</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {DIAS_SEMANA.map(d => {
+                        const on = horarioForm.dias.includes(d.value);
+                        return (
+                          <button
+                            key={d.value}
+                            type="button"
+                            onClick={() => toggleDiaHorario(d.value)}
+                            className={`px-2.5 py-1 rounded-md text-xs font-bold border cursor-pointer ${
+                              on
+                                ? 'bg-blue-50 text-[#0c66e4] border-blue-200'
+                                : 'bg-slate-50 text-slate-500 border-slate-200'
+                            }`}
+                          >
+                            {d.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 max-w-sm">
+                    <label className="space-y-1">
+                      <span className="font-extrabold text-slate-700 block text-xs">Desde</span>
+                      <input
+                        type="time"
+                        value={horarioForm.horaInicio}
+                        onChange={e => setHorarioForm(f => ({ ...f, horaInicio: e.target.value }))}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 font-semibold text-slate-700 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0c66e4]"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="font-extrabold text-slate-700 block text-xs">Hasta</span>
+                      <input
+                        type="time"
+                        value={horarioForm.horaFin}
+                        onChange={e => setHorarioForm(f => ({ ...f, horaFin: e.target.value }))}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 font-semibold text-slate-700 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0c66e4]"
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              <p className="text-[10px] text-slate-400 m-0">
+                Zona: {horarioForm.zona || ZONA_HORARIO_DEFAULT}
+                {c.horarioUso ? ` · Actual: ${resumenHorarioUso(c.horarioUso)}` : ' · Sin horario guardado'}
+              </p>
+
+              {msgHorario && <p className="text-xs text-red-600 m-0">{msgHorario}</p>}
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={guardandoHorario || (horarioForm.modo === 'personalizado' && horarioForm.dias.length === 0)}
+                  className="px-4 py-2 bg-[#0c66e4] hover:bg-[#0055cc] disabled:opacity-50 text-white font-bold text-xs rounded-lg transition-colors cursor-pointer"
+                >
+                  {guardandoHorario ? 'Guardando...' : 'Guardar horario'}
+                </button>
+              </div>
+            </form>
             </WriteGate>
+
+            <p className="text-xs text-slate-500 m-0">
+              El historial de uso fuera de horario está en la solapa <button type="button" className="font-bold text-[#0c66e4] hover:underline cursor-pointer" onClick={() => { setSolapa('historial'); cargarHistorialHorario(uuid); }}>Historial</button>.
+            </p>
 
             {/* HISTORIAL DE ESTADOS (IT) */}
             <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3.5">
@@ -886,6 +1100,58 @@ function ComputadoraDetail() {
         {solapa === 'historial' && (
           <div className="space-y-4">
             <StockEstadoLeyenda variant="compact" />
+
+            <div className="bg-white border border-amber-200 rounded-xl p-5 shadow-sm space-y-3">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-amber-100">
+                <h4 className="text-xs font-extrabold text-slate-800 uppercase tracking-widest flex items-center gap-1.5 m-0">
+                  <AlertTriangle className="w-4 h-4 text-amber-600" />
+                  Historial de uso fuera de horario
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => cargarHistorialHorario(uuid)}
+                  className="text-[11px] font-bold text-[#0c66e4] hover:underline cursor-pointer"
+                >
+                  Actualizar
+                </button>
+              </div>
+              <p className="text-xs text-slate-500 m-0">
+                Tramos en que la PC estuvo prendida (sync activo) fuera del horario configurado.
+                Configurás el horario en <button type="button" className="font-bold text-[#0c66e4] hover:underline cursor-pointer" onClick={() => setSolapa('asignacion')}>Inventario / Asignación</button>.
+              </p>
+              {cargandoHistorialHorario ? (
+                <p className="text-xs text-slate-400 m-0">Cargando…</p>
+              ) : historialHorario.length === 0 ? (
+                <p className="text-xs text-slate-400 m-0">
+                  Sin tramos todavía. Aparecen cuando el backend detecta sync activo fuera de franja (cada ~5 min).
+                </p>
+              ) : (
+                <ul className="space-y-2 m-0 p-0 list-none">
+                  {historialHorario.map(ev => (
+                    <li
+                      key={ev.id}
+                      className="bg-amber-50/60 border border-amber-200 rounded-lg px-3 py-2 text-xs flex flex-col sm:flex-row sm:justify-between gap-1"
+                    >
+                      <div>
+                        <span className={`font-bold ${ev.estado === 'abierto' ? 'text-amber-800' : 'text-slate-700'}`}>
+                          {ev.estado === 'abierto' ? 'En curso' : 'Cerrado'}
+                        </span>
+                        <span className="text-slate-500"> · {ev.resumenHorario || '—'}</span>
+                        {ev.motivoCierre && (
+                          <span className="text-slate-400"> · {ev.motivoCierre}</span>
+                        )}
+                      </div>
+                      <div className="text-slate-600 font-mono text-[11px]">
+                        {fmtFechaIso(ev.inicio)}
+                        {' → '}
+                        {ev.fin ? fmtFechaIso(ev.fin) : 'ahora'}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
             <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
               <h4 className="text-xs font-extrabold text-slate-800 uppercase tracking-widest flex items-center gap-1.5 pb-3 border-b border-slate-100 mb-4">
                 <Clock className="w-4 h-4 text-[#0c66e4]" />
