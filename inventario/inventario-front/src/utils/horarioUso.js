@@ -1,4 +1,4 @@
-import { esSyncActivo } from './syncActividad.js';
+import { esSyncActivo } from './syncActividad';
 
 export const ZONA_HORARIO_DEFAULT = 'America/Argentina/Buenos_Aires';
 
@@ -21,12 +21,6 @@ const WEEKDAY_TO_ISO = {
   Sat: 6,
   Sun: 7,
 };
-
-function normalizarModo(raw) {
-  const m = String(raw ?? '').trim().toLowerCase();
-  if (m === 'personalizado') return 'franja';
-  return m;
-}
 
 function partesEnZona(date, zona) {
   const z = zona && String(zona).trim() ? String(zona).trim() : ZONA_HORARIO_DEFAULT;
@@ -57,47 +51,50 @@ function parseHhMmToMinutes(raw) {
   return Number(m[1]) * 60 + Number(m[2]);
 }
 
-function desdeDe(config) {
-  return config?.desde ?? config?.horaInicio ?? config?.hora_inicio ?? null;
+function normalizarModo(modo) {
+  const m = String(modo ?? '').trim().toLowerCase();
+  if (m === 'franja') return 'personalizado';
+  return m;
 }
 
-function hastaDe(config) {
-  return config?.hasta ?? config?.horaFin ?? config?.hora_fin ?? null;
+function horaInicioDe(config) {
+  return config?.horaInicio ?? config?.hora_inicio ?? config?.desde ?? null;
+}
+
+function horaFinDe(config) {
+  return config?.horaFin ?? config?.hora_fin ?? config?.hasta ?? null;
 }
 
 /**
- * true si `ahora` cae en un día permitido y dentro de [desde, hasta).
- * Modo 24h / config inválida / sin config → true (no “fuera”).
+ * true si `ahora` cae en un día permitido y dentro de [horaInicio, horaFin).
+ * Modo 24h / sin config / config inválida → true (nunca “fuera”).
  */
 export function estaDentroDeHorario(config, ahora = new Date()) {
   if (!config || typeof config !== 'object') return true;
   const modo = normalizarModo(config.modo);
   if (modo === '24h' || modo === '') return true;
-  if (modo !== 'franja') return true;
+  if (modo !== 'personalizado') return true;
 
   const dias = Array.isArray(config.dias)
     ? config.dias.map(Number).filter(d => d >= 1 && d <= 7)
     : [];
   if (dias.length === 0) return true;
 
-  const desdeMin = parseHhMmToMinutes(desdeDe(config));
-  const hastaMin = parseHhMmToMinutes(hastaDe(config));
+  const desdeMin = parseHhMmToMinutes(horaInicioDe(config));
+  const hastaMin = parseHhMmToMinutes(horaFinDe(config));
   if (desdeMin == null || hastaMin == null) return true;
+  if (desdeMin >= hastaMin) return true;
 
   const partes = partesEnZona(ahora instanceof Date ? ahora : new Date(ahora), config.zona);
   if (!partes) return true;
   if (!dias.includes(partes.dia)) return false;
 
-  if (desdeMin === hastaMin) return true;
-  if (desdeMin < hastaMin) {
-    return partes.minutos >= desdeMin && partes.minutos < hastaMin;
-  }
-  return partes.minutos >= desdeMin || partes.minutos < hastaMin;
+  return partes.minutos >= desdeMin && partes.minutos < hastaMin;
 }
 
 /**
- * Alerta en vivo: prendida (sync activo) + no 24h + fuera de franja.
- * Sync stale / apagada → false (evita falso positivo).
+ * Alerta en vivo: prendida (sync activo) + modo personalizado + fuera de franja.
+ * Sin config / 24h / sync no activo → false.
  */
 export function estaFueraDeHorarioPrendida(pc, ahora = new Date()) {
   if (!pc) return false;
@@ -106,17 +103,25 @@ export function estaFueraDeHorarioPrendida(pc, ahora = new Date()) {
   if (!config) return false;
   const modo = normalizarModo(config.modo);
   if (modo === '24h') return false;
-  if (modo !== 'franja') return false;
+  if (modo !== 'personalizado') return false;
   return !estaDentroDeHorario(config, ahora);
 }
 
 export function resumenHorarioUso(config) {
-  if (!config) return 'Sin horario configurado';
+  if (!config) return 'Sin horario (trata como 24h)';
   const modo = normalizarModo(config.modo);
   if (modo === '24h') return '24 h (sin alerta por horario)';
-  if (modo !== 'franja') return 'Sin horario configurado';
+  if (modo !== 'personalizado') return 'Sin horario (trata como 24h)';
   const dias = Array.isArray(config.dias) ? config.dias.map(Number) : [];
   const labels = DIAS_SEMANA.filter(d => dias.includes(d.value)).map(d => d.label);
   const diasTxt = labels.length ? labels.join('–') : '—';
-  return `${diasTxt} ${desdeDe(config) || '??'}/${hastaDe(config) || '??'}`;
+  const ini = horaInicioDe(config) || '??';
+  const fin = horaFinDe(config) || '??';
+  return `${diasTxt} ${ini}–${fin}`;
+}
+
+/** PCs del listado con alerta en vivo (recalculable en cada render/refetch). */
+export function filtrarFueraDeHorarioPrendidas(pcs, ahora = new Date()) {
+  if (!Array.isArray(pcs)) return [];
+  return pcs.filter(pc => estaFueraDeHorarioPrendida(pc, ahora));
 }

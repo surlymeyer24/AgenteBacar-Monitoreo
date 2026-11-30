@@ -22,8 +22,8 @@ public final class HorarioUsoMapper {
         HorarioUsoDTO dto = new HorarioUsoDTO();
         dto.setModo(normalizarModo(model.getModo()));
         dto.setDias(model.getDias() == null ? List.of() : List.copyOf(model.getDias()));
-        dto.setDesde(model.getDesde());
-        dto.setHasta(model.getHasta());
+        dto.setHoraInicio(model.getHoraInicio());
+        dto.setHoraFin(model.getHoraFin());
         dto.setZona(model.getZona() == null || model.getZona().isBlank() ? ZONA_DEFAULT : model.getZona());
         return dto;
     }
@@ -48,8 +48,8 @@ public final class HorarioUsoMapper {
             }
         }
         h.setDias(dias);
-        h.setDesde(leerHora(map, "desde", "hora_inicio", "horaInicio"));
-        h.setHasta(leerHora(map, "hasta", "hora_fin", "horaFin"));
+        h.setHoraInicio(leerHora(map, "hora_inicio", "horaInicio", "desde"));
+        h.setHoraFin(leerHora(map, "hora_fin", "horaFin", "hasta"));
         Object zona = map.get("zona");
         if (zona != null && !String.valueOf(zona).isBlank()) {
             h.setZona(String.valueOf(zona).trim());
@@ -66,8 +66,8 @@ public final class HorarioUsoMapper {
         HorarioUso h = new HorarioUso();
         h.setModo(dto.getModo());
         h.setDias(dto.getDias() == null ? new ArrayList<>() : new ArrayList<>(dto.getDias()));
-        h.setDesde(dto.getDesde());
-        h.setHasta(dto.getHasta());
+        h.setHoraInicio(dto.getHoraInicio());
+        h.setHoraFin(dto.getHoraFin());
         h.setZona(dto.getZona());
         return h;
     }
@@ -77,18 +77,18 @@ public final class HorarioUsoMapper {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("modo", dto.getModo());
         out.put("dias", dto.getDias() == null ? List.of() : new ArrayList<>(dto.getDias()));
-        out.put("desde", dto.getDesde());
-        out.put("hasta", dto.getHasta());
+        out.put("hora_inicio", dto.getHoraInicio());
+        out.put("hora_fin", dto.getHoraFin());
         String zona = dto.getZona() == null || dto.getZona().isBlank() ? ZONA_DEFAULT : dto.getZona().trim();
         out.put("zona", zona);
         return out;
     }
 
-    /** Acepta alias legacy {@code personalizado} → {@code franja}. */
-    static String normalizarModo(String raw) {
+    /** Acepta alias legacy {@code franja} → {@code personalizado}. */
+    public static String normalizarModo(String raw) {
         String m = raw == null ? "" : raw.trim().toLowerCase();
-        if ("personalizado".equals(m)) {
-            return "franja";
+        if ("franja".equals(m)) {
+            return "personalizado";
         }
         return m;
     }

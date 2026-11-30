@@ -144,25 +144,25 @@ const ESTADO_CONCILIACION_MAP = {
 };
 
 const HORARIO_VACIO = {
-  modo: 'franja',
+  modo: '24h',
   dias: [1, 2, 3, 4, 5],
-  desde: '08:00',
-  hasta: '18:00',
+  horaInicio: '08:00',
+  horaFin: '18:00',
   zona: ZONA_HORARIO_DEFAULT,
 };
 
 function horarioFormFromPc(data) {
   const h = data?.horarioUso ?? data?.horario_uso;
   if (!h) return { ...HORARIO_VACIO };
-  const raw = String(h.modo ?? 'franja').toLowerCase();
-  const modo = raw === '24h' ? '24h' : 'franja';
+  const raw = String(h.modo ?? '24h').toLowerCase();
+  const modo = raw === 'personalizado' || raw === 'franja' ? 'personalizado' : '24h';
   return {
     modo,
     dias: Array.isArray(h.dias) && h.dias.length
       ? h.dias.map(Number).filter(d => d >= 1 && d <= 7)
       : [...HORARIO_VACIO.dias],
-    desde: h.desde || h.horaInicio || h.hora_inicio || HORARIO_VACIO.desde,
-    hasta: h.hasta || h.horaFin || h.hora_fin || HORARIO_VACIO.hasta,
+    horaInicio: h.horaInicio || h.hora_inicio || h.desde || HORARIO_VACIO.horaInicio,
+    horaFin: h.horaFin || h.hora_fin || h.hasta || HORARIO_VACIO.horaFin,
     zona: h.zona || ZONA_HORARIO_DEFAULT,
   };
 }
@@ -312,10 +312,10 @@ function ComputadoraDetail() {
     const body = horarioForm.modo === '24h'
       ? { modo: '24h', zona: horarioForm.zona || ZONA_HORARIO_DEFAULT }
       : {
-          modo: 'franja',
+          modo: 'personalizado',
           dias: horarioForm.dias,
-          desde: horarioForm.desde,
-          hasta: horarioForm.hasta,
+          horaInicio: horarioForm.horaInicio,
+          horaFin: horarioForm.horaFin,
           zona: horarioForm.zona || ZONA_HORARIO_DEFAULT,
         };
     updateHorarioUso(uuid, body)
@@ -920,14 +920,14 @@ function ComputadoraDetail() {
               <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-lg max-w-md">
                 <button
                   type="button"
-                  onClick={() => setHorarioForm(f => ({ ...f, modo: 'franja' }))}
+                  onClick={() => setHorarioForm(f => ({ ...f, modo: 'personalizado' }))}
                   className={`py-1.5 px-3 rounded-md text-xs font-bold transition-all cursor-pointer ${
-                    horarioForm.modo === 'franja'
+                    horarioForm.modo === 'personalizado'
                       ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Franja horaria
+                  Horario personalizado
                 </button>
                 <button
                   type="button"
@@ -942,7 +942,7 @@ function ComputadoraDetail() {
                 </button>
               </div>
 
-              {horarioForm.modo === 'franja' && (
+              {horarioForm.modo === 'personalizado' && (
                 <div className="space-y-3">
                   <div>
                     <span className="font-extrabold text-slate-700 block text-xs mb-1.5">Días</span>
@@ -971,8 +971,8 @@ function ComputadoraDetail() {
                       <span className="font-extrabold text-slate-700 block text-xs">Desde</span>
                       <input
                         type="time"
-                        value={horarioForm.desde}
-                        onChange={e => setHorarioForm(f => ({ ...f, desde: e.target.value }))}
+                        value={horarioForm.horaInicio}
+                        onChange={e => setHorarioForm(f => ({ ...f, horaInicio: e.target.value }))}
                         className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 font-semibold text-slate-700 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0c66e4]"
                       />
                     </label>
@@ -980,8 +980,8 @@ function ComputadoraDetail() {
                       <span className="font-extrabold text-slate-700 block text-xs">Hasta</span>
                       <input
                         type="time"
-                        value={horarioForm.hasta}
-                        onChange={e => setHorarioForm(f => ({ ...f, hasta: e.target.value }))}
+                        value={horarioForm.horaFin}
+                        onChange={e => setHorarioForm(f => ({ ...f, horaFin: e.target.value }))}
                         className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 font-semibold text-slate-700 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0c66e4]"
                       />
                     </label>
@@ -998,7 +998,7 @@ function ComputadoraDetail() {
               <div className="flex justify-end">
                 <button
                   type="submit"
-                  disabled={guardandoHorario || (horarioForm.modo === 'franja' && horarioForm.dias.length === 0)}
+                  disabled={guardandoHorario || (horarioForm.modo === 'personalizado' && horarioForm.dias.length === 0)}
                   className="px-4 py-2 bg-[#0c66e4] hover:bg-[#0055cc] disabled:opacity-50 text-white font-bold text-xs rounded-lg transition-colors cursor-pointer"
                 >
                   {guardandoHorario ? 'Guardando...' : 'Guardar horario'}

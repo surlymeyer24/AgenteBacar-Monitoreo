@@ -459,24 +459,21 @@ public class ComputadoraService {
         if (body == null) {
             throw new IllegalArgumentException("El cuerpo de horario de uso es obligatorio");
         }
-        String modoRaw = body.getModo() == null ? "" : body.getModo().trim().toLowerCase();
-        if ("personalizado".equals(modoRaw)) {
-            modoRaw = "franja";
-        }
-        if (!"franja".equals(modoRaw) && !"24h".equals(modoRaw)) {
-            throw new IllegalArgumentException("modo debe ser \"franja\" o \"24h\"");
+        String modo = HorarioUsoMapper.normalizarModo(body.getModo());
+        if (!"personalizado".equals(modo) && !"24h".equals(modo)) {
+            throw new IllegalArgumentException("modo debe ser \"personalizado\" o \"24h\"");
         }
         HorarioUsoDTO out = new HorarioUsoDTO();
-        out.setModo(modoRaw);
+        out.setModo(modo);
         String zona = body.getZona() == null || body.getZona().isBlank()
                 ? HorarioUsoMapper.ZONA_DEFAULT
                 : body.getZona().trim();
         out.setZona(zona);
 
-        if ("24h".equals(modoRaw)) {
+        if ("24h".equals(modo)) {
             out.setDias(List.of());
-            out.setDesde(null);
-            out.setHasta(null);
+            out.setHoraInicio(null);
+            out.setHoraFin(null);
             return out;
         }
 
@@ -486,19 +483,22 @@ public class ComputadoraService {
                 .sorted()
                 .toList();
         if (dias.isEmpty()) {
-            throw new IllegalArgumentException("En modo franja hay que indicar al menos un día (1=lun … 7=dom)");
+            throw new IllegalArgumentException("En modo personalizado hay que indicar al menos un día (1=lun … 7=dom)");
         }
-        String desde = normalizarHoraHhMm(body.getDesde(), "desde");
-        String hasta = normalizarHoraHhMm(body.getHasta(), "hasta");
+        String horaInicio = normalizarHoraHhMm(body.getHoraInicio(), "horaInicio");
+        String horaFin = normalizarHoraHhMm(body.getHoraFin(), "horaFin");
+        if (horaInicio.compareTo(horaFin) >= 0) {
+            throw new IllegalArgumentException("horaInicio debe ser anterior a horaFin");
+        }
         out.setDias(dias);
-        out.setDesde(desde);
-        out.setHasta(hasta);
+        out.setHoraInicio(horaInicio);
+        out.setHoraFin(horaFin);
         return out;
     }
 
     private static String normalizarHoraHhMm(String raw, String campo) {
         if (raw == null || raw.isBlank()) {
-            throw new IllegalArgumentException("El campo \"" + campo + "\" es obligatorio en modo franja (HH:mm)");
+            throw new IllegalArgumentException("El campo \"" + campo + "\" es obligatorio en modo personalizado (HH:mm)");
         }
         String s = raw.trim();
         if (!s.matches("^([01]\\d|2[0-3]):[0-5]\\d$")) {
