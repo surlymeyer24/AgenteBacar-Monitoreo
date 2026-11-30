@@ -99,6 +99,19 @@ export function updateHorarioUso(uuid, body) {
   });
 }
 
+/** GET /api/computadoras/{uuid}/historial-horario — tramos fuera de franja guardados. */
+export function fetchHistorialHorario(uuid, limit = 50) {
+  const id = encodeURIComponent(uuid);
+  const q = new URLSearchParams();
+  if (limit) q.set('limit', String(limit));
+  const suffix = q.toString() ? `?${q}` : '';
+  return apiFetch(`${BASE_URL}/${id}/historial-horario${suffix}`).then(res => {
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  });
+}
+
 /** POST /api/computadoras/{uuid}/ficha — un guardado, un renglón si cambió algo. */
 export function updateFicha(uuid, body) {
   const id = encodeURIComponent(uuid);

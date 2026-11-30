@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   fetchComputadora,
+  fetchHistorialHorario,
   updateEstado,
   updateFicha,
   updateHorarioUso,
@@ -209,6 +210,17 @@ function ComputadoraDetail() {
   const [guardandoHorario, setGuardandoHorario] = useState(false);
   const [msgHorario, setMsgHorario] = useState(null);
   const [tickHorario, setTickHorario] = useState(0);
+  const [historialHorario, setHistorialHorario] = useState([]);
+  const [cargandoHistorialHorario, setCargandoHistorialHorario] = useState(false);
+
+  function cargarHistorialHorario(pcUuid) {
+    if (!pcUuid) return;
+    setCargandoHistorialHorario(true);
+    fetchHistorialHorario(pcUuid, 50)
+      .then(rows => setHistorialHorario(Array.isArray(rows) ? rows : []))
+      .catch(() => setHistorialHorario([]))
+      .finally(() => setCargandoHistorialHorario(false));
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -230,6 +242,7 @@ function ComputadoraDetail() {
           });
           setHorarioForm(horarioFormFromPc(data));
           mergeEnListadoRef.current?.(data);
+          cargarHistorialHorario(uuid);
         }
       })
       .catch(() => {
@@ -323,6 +336,7 @@ function ComputadoraDetail() {
         if (data) {
           aplicarFicha(data);
           setMsgHorario(null);
+          cargarHistorialHorario(uuid);
         } else {
           setMsgHorario('No se encontró la computadora');
         }
@@ -913,7 +927,7 @@ function ComputadoraDetail() {
               <div>
                 <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wide">Horario de uso</h4>
                 <p className="text-[10px] text-slate-400 mt-0.5">
-                  Si la PC está prendida (sync activo) fuera de este horario, el panel muestra alerta en vivo. Sin config o modo 24h: nunca alerta.
+                  Si la PC está prendida (sync activo) fuera de este horario: alerta en vivo y se guarda un tramo en el historial (job cada ~5 min). Sin config o 24h: nunca alerta.
                 </p>
               </div>
 
@@ -1006,6 +1020,51 @@ function ComputadoraDetail() {
               </div>
             </form>
             </WriteGate>
+
+            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                <h4 className="text-xs font-extrabold text-slate-800 uppercase tracking-widest flex items-center gap-1.5 m-0">
+                  <Clock className="w-4 h-4 text-amber-600" />
+                  Historial fuera de horario
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => cargarHistorialHorario(uuid)}
+                  className="text-[11px] font-bold text-[#0c66e4] hover:underline cursor-pointer"
+                >
+                  Actualizar
+                </button>
+              </div>
+              {cargandoHistorialHorario ? (
+                <p className="text-xs text-slate-400 m-0">Cargando…</p>
+              ) : historialHorario.length === 0 ? (
+                <p className="text-xs text-slate-400 m-0">Sin tramos registrados todavía.</p>
+              ) : (
+                <ul className="space-y-2 m-0 p-0 list-none">
+                  {historialHorario.map(ev => (
+                    <li
+                      key={ev.id}
+                      className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs flex flex-col sm:flex-row sm:justify-between gap-1"
+                    >
+                      <div>
+                        <span className={`font-bold ${ev.estado === 'abierto' ? 'text-amber-700' : 'text-slate-700'}`}>
+                          {ev.estado === 'abierto' ? 'En curso' : 'Cerrado'}
+                        </span>
+                        <span className="text-slate-500"> · {ev.resumenHorario || '—'}</span>
+                        {ev.motivoCierre && (
+                          <span className="text-slate-400"> · {ev.motivoCierre}</span>
+                        )}
+                      </div>
+                      <div className="text-slate-600 font-mono text-[11px]">
+                        {fmtFechaIso(ev.inicio)}
+                        {' → '}
+                        {ev.fin ? fmtFechaIso(ev.fin) : 'ahora'}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
 
             {/* HISTORIAL DE ESTADOS (IT) */}
             <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3.5">

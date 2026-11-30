@@ -48,18 +48,27 @@ public class ComputadoraService {
     private final ComputadoraHistorialService historialService;
     private final StockFichaRepository stockFichaRepository;
     private final StockUnidadesService stockUnidadesService;
+    private final HistorialHorarioService historialHorarioService;
 
     public ComputadoraService(ComputadoraRepository computadoraRepository,
             ResponsableService responsableService,
             ComputadoraHistorialService historialService) {
-        this(computadoraRepository, responsableService, historialService, null, null);
+        this(computadoraRepository, responsableService, historialService, null, null, null);
     }
 
     public ComputadoraService(ComputadoraRepository computadoraRepository,
             ResponsableService responsableService,
             ComputadoraHistorialService historialService,
             StockFichaRepository stockFichaRepository) {
-        this(computadoraRepository, responsableService, historialService, stockFichaRepository, null);
+        this(computadoraRepository, responsableService, historialService, stockFichaRepository, null, null);
+    }
+
+    public ComputadoraService(ComputadoraRepository computadoraRepository,
+            ResponsableService responsableService,
+            ComputadoraHistorialService historialService,
+            StockFichaRepository stockFichaRepository,
+            StockUnidadesService stockUnidadesService) {
+        this(computadoraRepository, responsableService, historialService, stockFichaRepository, stockUnidadesService, null);
     }
 
     @Autowired
@@ -67,12 +76,14 @@ public class ComputadoraService {
             ResponsableService responsableService,
             ComputadoraHistorialService historialService,
             @Autowired(required = false) StockFichaRepository stockFichaRepository,
-            @Autowired(required = false) StockUnidadesService stockUnidadesService) {
+            @Autowired(required = false) StockUnidadesService stockUnidadesService,
+            @Autowired(required = false) HistorialHorarioService historialHorarioService) {
         this.computadoraRepository = computadoraRepository;
         this.responsableService = responsableService;
         this.historialService = historialService;
         this.stockFichaRepository = stockFichaRepository;
         this.stockUnidadesService = stockUnidadesService;
+        this.historialHorarioService = historialHorarioService;
     }
 
     public List<ComputadoraListadoDTO> getAllComputadoras() throws ExecutionException, InterruptedException {
@@ -452,6 +463,9 @@ public class ComputadoraService {
         Map<String, Object> updates = new LinkedHashMap<>();
         updates.put("horario_uso", HorarioUsoMapper.toFirestoreMap(normalizado));
         computadoraRepository.mergeUpdates(uuid, updates);
+        if ("24h".equals(normalizado.getModo()) && historialHorarioService != null) {
+            historialHorarioService.cerrarSiAbierto(uuid, "config_24h");
+        }
         return getByUuid(uuid);
     }
 

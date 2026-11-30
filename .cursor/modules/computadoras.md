@@ -23,6 +23,8 @@ Ficha de PC: alta, edición de inventario, estados operativos (asignada, depósi
 - `inventario/inventario-front/src/components/AsignacionesBoard.jsx` — cambio de estado por fila («En Reparación» = `EN_MANTENIMIENTO`, «Retirada» = `BAJA`)
 - `inventario/inventario-front/src/api/computadoraApi.js` — `updateHorarioUso`
 - `inventario/inventario-front/src/utils/horarioUso.js` — evaluación en vivo (usa `esSyncActivo`)
+- `inventario/src/main/java/com/bacarsa/inventario/util/HorarioUsoEvaluator.java`
+- `inventario/src/main/java/com/bacarsa/inventario/services/HistorialHorarioService.java` + `HistorialHorarioScheduler.java`
 - `inventario/inventario-front/src/utils/syncActividad.js`
 - Tests: `historial/ComputadoraHistorialReglasTest.java`, `services/ComputadoraServiceTest.java`, `services/ComputadoraServiceIngresoStockTest.java`
 - Contrato: `docs/plan-historial-cambios.md`
@@ -63,4 +65,5 @@ Lo usan el listado, el detalle, el ingreso a stock de una PC, asignaciones, repo
 - El renglón vive en `historial` del mismo documento. Si esa lista no entra en la transacción, la ficha no cambia. La fecha y el autor salen del servidor y del token. Un reporte posterior del agente no agrega renglón `FICHA` ni `ESTADO`.
 - `BAJA` solo se acepta si el estado actual es `EN_MANTENIMIENTO` y hay motivo. Lo valida `ComputadoraService.cambiarEstado` antes de escribir. En `AsignacionesBoard` la opción «Retirada (Dar de baja)» aparece en reparación (y en una PC que ya está en baja).
 - `SIN_ASIGNAR` es la vuelta de operativo a stock disponible. Al ingresar a depósito la PC recibe `codigo_interno` PC-N/NB-N si no tenía.
-- `horario_uso`: merge dedicado (sin renglón FICHA). Modo `24h` | `personalizado`; días 1=lun…7=dom; `hora_inicio`/`hora_fin` HH:mm; zona IANA. Sin config = tratar como 24h (sin alerta). Alerta en vivo solo en front: `esSyncActivo` ∧ `personalizado` ∧ fuera de franja.
+- `horario_uso`: merge dedicado (sin renglón FICHA). Modo `24h` | `personalizado`; días 1=lun…7=dom; `hora_inicio`/`hora_fin` HH:mm; zona IANA. Sin config = tratar como 24h (sin alerta). Alerta en vivo en front: `esSyncActivo` ∧ `personalizado` ∧ fuera de franja.
+- Historial fuera de horario: subcolección `computadoras/{uuid}/historial_horario` (tramos abierto/cerrado). Job `HistorialHorarioScheduler` (~5 min). API `GET /api/computadoras/{uuid}/historial-horario`. Eval backend: `HorarioUsoEvaluator`.

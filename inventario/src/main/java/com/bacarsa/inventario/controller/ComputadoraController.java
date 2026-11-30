@@ -23,6 +23,7 @@ import com.bacarsa.inventario.dto.ComputadoraDTO;
 import com.bacarsa.inventario.dto.ComputadoraListadoDTO;
 import com.bacarsa.inventario.dto.ComputadoraStockUpdateDTO;
 import com.bacarsa.inventario.dto.ComputadoraTimelineItemDTO;
+import com.bacarsa.inventario.dto.HistorialHorarioEventoDTO;
 import com.bacarsa.inventario.dto.HorarioUsoDTO;
 import com.bacarsa.inventario.dto.IngresarStockDTO;
 import com.bacarsa.inventario.dto.MigracionHistorialResultDTO;
@@ -37,6 +38,7 @@ import com.bacarsa.inventario.services.ArmadoComboService;
 import com.bacarsa.inventario.services.ComputadoraHistorialService;
 import com.bacarsa.inventario.services.ComputadoraService;
 import com.bacarsa.inventario.services.ComputadoraTimelineService;
+import com.bacarsa.inventario.services.HistorialHorarioService;
 import com.bacarsa.inventario.services.PerifericoManualService;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -51,17 +53,20 @@ public class ComputadoraController {
     private final PerifericoManualService perifericoManualService;
     private final ComputadoraHistorialService historialService;
     private final ComputadoraTimelineService computadoraTimelineService;
+    private final HistorialHorarioService historialHorarioService;
 
     public ComputadoraController(ComputadoraService computadoraService,
                                  ArmadoComboService armadoComboService,
                                  PerifericoManualService perifericoManualService,
                                  ComputadoraHistorialService historialService,
-                                 ComputadoraTimelineService computadoraTimelineService) {
+                                 ComputadoraTimelineService computadoraTimelineService,
+                                 HistorialHorarioService historialHorarioService) {
         this.computadoraService = computadoraService;
         this.armadoComboService = armadoComboService;
         this.perifericoManualService = perifericoManualService;
         this.historialService = historialService;
         this.computadoraTimelineService = computadoraTimelineService;
+        this.historialHorarioService = historialHorarioService;
     }
 
     @GetMapping("/recientes")
@@ -277,6 +282,19 @@ public class ComputadoraController {
             return ResponseEntity.notFound().build();
         }
         return ResponseEntity.ok(dto);
+    }
+
+    /** GET /api/computadoras/{uuid}/historial-horario — tramos fuera de franja (append-only). */
+    @GetMapping("/{uuid}/historial-horario")
+    public ResponseEntity<List<HistorialHorarioEventoDTO>> historialHorario(
+            @PathVariable String uuid,
+            @RequestParam(name = "limit", defaultValue = "50") int limit)
+            throws ExecutionException, InterruptedException {
+        List<HistorialHorarioEventoDTO> items = historialHorarioService.listar(uuid, Math.min(limit, 200));
+        if (items == null) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(items);
     }
 
     @PostMapping("/{uuid}/comando")
