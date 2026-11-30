@@ -25,6 +25,7 @@ import com.bacarsa.inventario.dto.ComputadoraStockUpdateDTO;
 import com.bacarsa.inventario.dto.ComputadoraTimelineItemDTO;
 import com.bacarsa.inventario.dto.HistorialHorarioEventoDTO;
 import com.bacarsa.inventario.dto.HorarioUsoDTO;
+import com.bacarsa.inventario.dto.HorarioUsoMasivoDTO;
 import com.bacarsa.inventario.dto.IngresarStockDTO;
 import com.bacarsa.inventario.dto.MigracionHistorialResultDTO;
 import com.bacarsa.inventario.dto.PerifericoManualDTO;
@@ -269,6 +270,16 @@ public class ComputadoraController {
             return ResponseEntity.notFound().build();
         }
         return ResponseEntity.ok(dto);
+    }
+
+    /** POST /api/computadoras/horario-uso-masivo — mismo horario a varias PCs (selección del listado). */
+    @PostMapping("/horario-uso-masivo")
+    public ResponseEntity<Map<String, Integer>> actualizarHorarioUsoMasivo(
+            @Valid @RequestBody HorarioUsoMasivoDTO body)
+            throws ExecutionException, InterruptedException {
+        Map<String, Integer> result = computadoraService.actualizarHorarioUsoMasivo(
+                body.getUuids(), body.getHorario());
+        return ResponseEntity.ok(result);
     }
 
     /** POST /api/computadoras/{uuid}/horario-uso — configura franja o 24h (sin renglón FICHA). */

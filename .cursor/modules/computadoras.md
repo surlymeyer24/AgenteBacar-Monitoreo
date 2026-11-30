@@ -67,3 +67,4 @@ Lo usan el listado, el detalle, el ingreso a stock de una PC, asignaciones, repo
 - `SIN_ASIGNAR` es la vuelta de operativo a stock disponible. Al ingresar a depósito la PC recibe `codigo_interno` PC-N/NB-N si no tenía.
 - `horario_uso`: merge dedicado (sin renglón FICHA). Modo `24h` | `personalizado`; días 1=lun…7=dom; `hora_inicio`/`hora_fin` HH:mm; zona IANA. Sin config = tratar como 24h (sin alerta). Alerta en vivo en front: `esSyncActivo` ∧ `personalizado` ∧ fuera de franja.
 - Historial fuera de horario: subcolección `computadoras/{uuid}/historial_horario` (tramos abierto/cerrado). Job `HistorialHorarioScheduler` (~5 min). API `GET /api/computadoras/{uuid}/historial-horario`. Eval backend: `HorarioUsoEvaluator`.
+- Aplicación masiva por selección en listado: `POST /api/computadoras/horario-uso-masivo` + barra de acciones en `ComputadoraList.jsx`.

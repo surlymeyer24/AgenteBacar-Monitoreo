@@ -99,6 +99,18 @@ export function updateHorarioUso(uuid, body) {
   });
 }
 
+/** POST /api/computadoras/horario-uso-masivo — mismo horario a las PCs seleccionadas. */
+export function updateHorarioUsoMasivo(uuids, horario) {
+  return apiFetch(`${BASE_URL}/horario-uso-masivo`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ uuids, horario }),
+  }).then(async res => {
+    if (!res.ok) throw new Error(await parseErrorBody(res));
+    return res.json();
+  });
+}
+
 /** GET /api/computadoras/{uuid}/historial-horario — tramos fuera de franja guardados. */
 export function fetchHistorialHorario(uuid, limit = 50) {
   const id = encodeURIComponent(uuid);

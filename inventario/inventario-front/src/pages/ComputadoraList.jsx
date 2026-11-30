@@ -18,7 +18,7 @@ import {
   Building2,
   AlertTriangle,
 } from 'lucide-react';
-import { fetchComputadoras, updateUbicacion, deleteComputadora } from '../api/computadoraApi';
+import { fetchComputadoras, updateUbicacion, deleteComputadora, updateHorarioUsoMasivo } from '../api/computadoraApi';
 import { useComputadorasList } from '../context/ComputadorasListContext';
 import { coincideUbicacionFiltro } from '../constants/ubicaciones';
 import { useCatalogo, opcionesEnumCatalogo, labelDeCatalogo } from '../hooks/useCatalogo';
@@ -28,7 +28,7 @@ import {
   MINUTOS_LABEL_UMBRAL_ACTIVO,
   tituloSyncDot,
 } from '../utils/syncActividad';
-import { estaFueraDeHorarioPrendida } from '../utils/horarioUso';
+import { DIAS_SEMANA, ZONA_HORARIO_DEFAULT, estaFueraDeHorarioPrendida } from '../utils/horarioUso';
 import {
   StudioLoading,
   StudioError,
@@ -232,6 +232,11 @@ export default function ComputadoraList() {
   const [ubicacionDestino, setUbicacionDestino] = useState('');
   const [aplicandoMasivo, setAplicandoMasivo] = useState(false);
   const [borrandoMasivo, setBorrandoMasivo] = useState(false);
+  const [aplicandoHorarioMasivo, setAplicandoHorarioMasivo] = useState(false);
+  const [horarioMasivoModo, setHorarioMasivoModo] = useState('');
+  const [horarioMasivoDias, setHorarioMasivoDias] = useState([1, 2, 3, 4, 5]);
+  const [horarioMasivoDesde, setHorarioMasivoDesde] = useState('08:00');
+  const [horarioMasivoHasta, setHorarioMasivoHasta] = useState('18:00');
   const [msgMasivo, setMsgMasivo] = useState(null);
   const [copiedAnydesk, setCopiedAnydesk] = useState(null);
   const [paginaActual, setPaginaActual] = useState(1);
@@ -381,6 +386,53 @@ export default function ComputadoraList() {
       setMsgMasivo({ tipo: 'err', texto: 'No se pudo refrescar el listado tras el cambio.' });
     } finally {
       setAplicandoMasivo(false);
+    }
+  }
+
+  function toggleDiaHorarioMasivo(dia) {
+    setHorarioMasivoDias(prev => {
+      const set = new Set(prev);
+      if (set.has(dia)) set.delete(dia);
+      else set.add(dia);
+      return [...set].sort((a, b) => a - b);
+    });
+  }
+
+  async function aplicarHorarioMasivo() {
+    if (seleccion.size === 0 || !horarioMasivoModo) return;
+    if (horarioMasivoModo === 'personalizado' && horarioMasivoDias.length === 0) {
+      setMsgMasivo({ tipo: 'err', texto: 'Elegí al menos un día para el horario personalizado.' });
+      return;
+    }
+    setAplicandoHorarioMasivo(true);
+    setMsgMasivo(null);
+    const ids = [...seleccion].filter(Boolean);
+    const horario = horarioMasivoModo === '24h'
+      ? { modo: '24h', zona: ZONA_HORARIO_DEFAULT }
+      : {
+          modo: 'personalizado',
+          dias: horarioMasivoDias,
+          horaInicio: horarioMasivoDesde,
+          horaFin: horarioMasivoHasta,
+          zona: ZONA_HORARIO_DEFAULT,
+        };
+    try {
+      const result = await updateHorarioUsoMasivo(ids, horario);
+      const ok = Number(result?.ok ?? 0);
+      const fail = Number(result?.fail ?? 0);
+      const fresh = await fetchComputadoras();
+      setTodas(fresh);
+      setSeleccion(new Set());
+      setHorarioMasivoModo('');
+      if (fail > 0) {
+        setMsgMasivo({ tipo: 'err', texto: `Horario aplicado: ${ok}. Fallidas: ${fail}.` });
+      } else {
+        setMsgMasivo({ tipo: 'ok', texto: `Horario de uso aplicado a ${ok} equipo(s).` });
+      }
+    } catch (err) {
+      setMsgMasivo({ tipo: 'err', texto: err?.message || 'No se pudo aplicar el horario masivo.' });
+    } finally {
+      setAplicandoHorarioMasivo(false);
     }
   }
 
@@ -636,45 +688,112 @@ export default function ComputadoraList() {
                   </span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    id="inv-ubicacion-masiva"
-                    value={ubicacionDestino}
-                    onChange={e => setUbicacionDestino(e.target.value)}
-                    className="bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-medium text-slate-700 !w-auto"
-                  >
-                    <option value="">Cambiar ubicación masiva...</option>
-                    {opcionesEnumCatalogo(ubicCompItems).map(o => (
-                      <option key={o.value} value={o.value}>{o.label}</option>
-                    ))}
-                  </select>
+                <div className="flex flex-col gap-2 w-full">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      id="inv-ubicacion-masiva"
+                      value={ubicacionDestino}
+                      onChange={e => setUbicacionDestino(e.target.value)}
+                      className="bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-medium text-slate-700 !w-auto"
+                    >
+                      <option value="">Cambiar ubicación masiva...</option>
+                      {opcionesEnumCatalogo(ubicCompItems).map(o => (
+                        <option key={o.value} value={o.value}>{o.label}</option>
+                      ))}
+                    </select>
 
-                  <button
-                    type="button"
-                    className="px-3 py-1 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-bold shadow-xs disabled:opacity-50 cursor-pointer"
-                    disabled={borrandoMasivo || aplicandoMasivo || !ubicacionDestino}
-                    onClick={aplicarUbicacionMasiva}
-                  >
-                    {aplicandoMasivo ? 'Aplicando…' : 'Aplicar'}
-                  </button>
+                    <button
+                      type="button"
+                      className="px-3 py-1 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-bold shadow-xs disabled:opacity-50 cursor-pointer"
+                      disabled={borrandoMasivo || aplicandoMasivo || aplicandoHorarioMasivo || !ubicacionDestino}
+                      onClick={aplicarUbicacionMasiva}
+                    >
+                      {aplicandoMasivo ? 'Aplicando…' : 'Aplicar'}
+                    </button>
 
-                  <button
-                    type="button"
-                    className="px-3 py-1 bg-red-100 hover:bg-red-200 text-red-700 border border-red-200 rounded-lg text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-                    disabled={borrandoMasivo || aplicandoMasivo}
-                    onClick={eliminarSeleccionadas}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>{borrandoMasivo ? 'Eliminando…' : 'Eliminar'}</span>
-                  </button>
+                    <button
+                      type="button"
+                      className="px-3 py-1 bg-red-100 hover:bg-red-200 text-red-700 border border-red-200 rounded-lg text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                      disabled={borrandoMasivo || aplicandoMasivo || aplicandoHorarioMasivo}
+                      onClick={eliminarSeleccionadas}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{borrandoMasivo ? 'Eliminando…' : 'Eliminar'}</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setSeleccion(new Set())}
-                    className="text-xs font-medium text-slate-600 hover:text-slate-900 px-2 py-1 transition-colors cursor-pointer"
-                  >
-                    Cancelar selección
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setSeleccion(new Set())}
+                      className="text-xs font-medium text-slate-600 hover:text-slate-900 px-2 py-1 transition-colors cursor-pointer"
+                    >
+                      Cancelar selección
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 border-t border-blue-100 pt-2">
+                    <span className="text-[11px] font-bold text-slate-600 uppercase tracking-wide">Horario de uso</span>
+                    <select
+                      value={horarioMasivoModo}
+                      onChange={e => setHorarioMasivoModo(e.target.value)}
+                      className="bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-medium text-slate-700 !w-auto"
+                    >
+                      <option value="">Elegir…</option>
+                      <option value="personalizado">Personalizado (días + franja)</option>
+                      <option value="24h">24 horas</option>
+                    </select>
+                    {horarioMasivoModo === 'personalizado' && (
+                      <>
+                        <div className="flex flex-wrap gap-1">
+                          {DIAS_SEMANA.map(d => {
+                            const on = horarioMasivoDias.includes(d.value);
+                            return (
+                              <button
+                                key={d.value}
+                                type="button"
+                                onClick={() => toggleDiaHorarioMasivo(d.value)}
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                                  on
+                                    ? 'bg-blue-50 text-[#0c66e4] border-blue-200'
+                                    : 'bg-white text-slate-500 border-slate-200'
+                                }`}
+                              >
+                                {d.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <input
+                          type="time"
+                          value={horarioMasivoDesde}
+                          onChange={e => setHorarioMasivoDesde(e.target.value)}
+                          className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-medium text-slate-700"
+                          title="Desde"
+                        />
+                        <span className="text-xs text-slate-400">–</span>
+                        <input
+                          type="time"
+                          value={horarioMasivoHasta}
+                          onChange={e => setHorarioMasivoHasta(e.target.value)}
+                          className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-medium text-slate-700"
+                          title="Hasta"
+                        />
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      className="px-3 py-1 bg-[#0c66e4] hover:bg-[#0055cc] text-white rounded-lg text-xs font-bold disabled:opacity-50 cursor-pointer"
+                      disabled={
+                        borrandoMasivo
+                        || aplicandoMasivo
+                        || aplicandoHorarioMasivo
+                        || !horarioMasivoModo
+                        || (horarioMasivoModo === 'personalizado' && horarioMasivoDias.length === 0)
+                      }
+                      onClick={aplicarHorarioMasivo}
+                    >
+                      {aplicandoHorarioMasivo ? 'Aplicando horario…' : 'Aplicar horario'}
+                    </button>
+                  </div>
                 </div>
               </div>
             )}

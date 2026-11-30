@@ -469,6 +469,44 @@ public class ComputadoraService {
         return getByUuid(uuid);
     }
 
+    /**
+     * Aplica el mismo horario a varias PCs. Valida una sola vez; cuenta ok/fail.
+     */
+    public Map<String, Integer> actualizarHorarioUsoMasivo(List<String> uuids, HorarioUsoDTO body)
+            throws ExecutionException, InterruptedException {
+        HorarioUsoDTO normalizado = validarYNormalizarHorarioUso(body);
+        Map<String, Object> horarioMap = HorarioUsoMapper.toFirestoreMap(normalizado);
+        boolean cerrarAbiertos = "24h".equals(normalizado.getModo()) && historialHorarioService != null;
+        int ok = 0;
+        int fail = 0;
+        if (uuids == null) {
+            return Map.of("ok", 0, "fail", 0);
+        }
+        for (String uuid : uuids) {
+            if (uuid == null || uuid.isBlank()) {
+                fail++;
+                continue;
+            }
+            try {
+                if (computadoraRepository.findByUuid(uuid) == null) {
+                    fail++;
+                    continue;
+                }
+                Map<String, Object> updates = new LinkedHashMap<>();
+                updates.put("horario_uso", new LinkedHashMap<>(horarioMap));
+                computadoraRepository.mergeUpdates(uuid, updates);
+                if (cerrarAbiertos) {
+                    historialHorarioService.cerrarSiAbierto(uuid, "config_24h");
+                }
+                ok++;
+            } catch (Exception ex) {
+                log.warn("Horario masivo falló uuid={}: {}", uuid, ex.getMessage());
+                fail++;
+            }
+        }
+        return Map.of("ok", ok, "fail", fail);
+    }
+
     static HorarioUsoDTO validarYNormalizarHorarioUso(HorarioUsoDTO body) {
         if (body == null) {
             throw new IllegalArgumentException("El cuerpo de horario de uso es obligatorio");
