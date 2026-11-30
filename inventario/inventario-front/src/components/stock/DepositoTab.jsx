@@ -19,6 +19,7 @@ import WriteGate from '../WriteGate';
 import { labelTipoStock } from '../../constants/tiposStock';
 import { FilterBar } from '../layout';
 import ModalDetalleHistorial from './ModalDetalleHistorial';
+import { esUnidadEnDeposito } from '../../utils/stockListHelpers';
 
 const FILAS_POR_PAGINA = 25;
 
@@ -176,16 +177,6 @@ function esEstadoDisponibleParaAsignar(estado) {
   );
 }
 
-/**
- * True si está asignada/operativa y no debe listarse en Depósito.
- * Ojo: "SIN ASIGNAR" contiene el substring "ASIGNAD" — no usar includes('ASIGNAD') solo.
- */
-function estaAsignadaOOperativa(estado) {
-  const e = normalizarEstado(estado);
-  if (!e || e.includes('SIN ASIGN')) return false;
-  return e.includes('ASIGNAD') || e.includes('ACTIVA') || e.includes('OPERATIV');
-}
-
 function getBadgeEstadoClass(estado) {
   const e = (estado || '').toLowerCase().trim();
   if (esEstadoDisponibleParaAsignar(e))
@@ -239,13 +230,7 @@ export default function DepositoTab({ unidades = [], onEditar, onAsignar, onBaja
   const [detalleItem, setDetalleItem] = useState(null);
 
   const unidadesEnDeposito = useMemo(() => {
-    return unidades.filter((u) => {
-      if ((u.cantidad ?? 1) <= 0) return false;
-      const e = normalizarEstado(u.estadoDeposito || u.estado);
-      if (e.includes('BAJA') || e.includes('RETIR')) return false;
-      if (estaAsignadaOOperativa(e)) return false;
-      return true;
-    });
+    return unidades.filter(esUnidadEnDeposito);
   }, [unidades]);
 
   const conteosPorFamilia = useMemo(() => {
