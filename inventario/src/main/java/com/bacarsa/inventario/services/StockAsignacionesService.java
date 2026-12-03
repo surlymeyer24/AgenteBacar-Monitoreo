@@ -396,7 +396,7 @@ public class StockAsignacionesService {
                                     .accion("Asignación")
                                     .estado("Activa")
                                     .fecha(fecha)
-                                    .motivo(f.getNotas() != null && !f.getNotas().isBlank() ? f.getNotas() : "Asignación")
+                                    .motivo(f.getComentarios() != null && !f.getComentarios().isBlank() ? f.getComentarios() : "Asignación")
                                     .actorUid("SISTEMA")
                                     .descripcionCompleta(f.getDescripcion() != null ? f.getDescripcion() : "")
                                     .build());
@@ -974,7 +974,7 @@ public class StockAsignacionesService {
                     .loteOrigen(codigoLote)
                     .createdAt(now)
                     .updatedAt(now)
-                    .notas(motivo)
+                    .comentarios(motivo)
                     .build();
             stockFichaRepository.save(hija);
 

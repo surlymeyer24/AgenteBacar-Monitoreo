@@ -55,6 +55,14 @@ public class StockFicha {
     @PropertyName("ref_origen")
     private String refOrigen; // ej: "perifericos_manuales/xxx", "computadoras/uuid"
 
+    /** uuid del documento en 'computadoras' (solo PC/notebook). Vínculo explícito ficha ↔ PC. */
+    @PropertyName("computadora_ref")
+    private String computadoraRef;
+
+    /** PERSONA | AREA cuando estado = ASIGNADA; null en depósito. */
+    @PropertyName("asignacion_tipo")
+    private String asignacionTipo;
+
     /** Unidades que representa la ficha. 1 = unidad individual, > 1 = lote. */
     private Integer cantidad;
 
@@ -68,5 +76,5 @@ public class StockFicha {
     @PropertyName("updated_at")
     private Timestamp updatedAt;
 
-    private String notas;
+    private String comentarios;
 }

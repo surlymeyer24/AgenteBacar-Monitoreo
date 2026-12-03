@@ -697,7 +697,7 @@ public class ComputadoraService {
                         .refOrigen(refOrigen)
                         .cantidad(1)
                         .createdAt(vieja != null && vieja.getCreatedAt() != null ? vieja.getCreatedAt() : ahora)
-                        .notas(vieja != null && vieja.getNotas() != null ? vieja.getNotas() : "")
+                        .comentarios(vieja != null && vieja.getComentarios() != null ? vieja.getComentarios() : "")
                         .build();
             }
             ficha.setEstado("EN_DEPOSITO");

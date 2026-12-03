@@ -50,22 +50,22 @@ public class StockUnidadesService {
         this.stockFichaRepository = stockFichaRepository;
     }
 
+    private FuenteStock fuente = FuenteStock.legacy();
+
+    @Autowired(required = false)
+    public void setFuente(FuenteStock fuente) {
+        if (fuente != null) {
+            this.fuente = fuente;
+        }
+    }
+
+    public boolean usaFichas() {
+        return fuente.usaFichas() && stockFichaRepository != null;
+    }
+
     public List<UnidadStockDTO> listar() {
-        if (stockFichaRepository != null) {
-            try {
-                List<StockFicha> fichas = stockFichaRepository.findAll();
-                if (fichas != null && !fichas.isEmpty()) {
-                    List<UnidadStockDTO> dtos = new ArrayList<>();
-                    for (StockFicha ficha : fichas) {
-                        if (ficha != null && !"REEMPLAZADA".equalsIgnoreCase(ficha.getEstado())) {
-                            dtos.add(aDto(ficha));
-                        }
-                    }
-                    return dtos;
-                }
-            } catch (Exception ex) {
-                log.error("Stock: error al leer de stock_fichas, recurriendo a proyección legacy", ex);
-            }
+        if (usaFichas()) {
+            return listarDesdeFichas();
         }
 
         List<UnidadStockDTO> salida = new ArrayList<>();
@@ -77,6 +77,39 @@ public class StockUnidadesService {
             salida.add(ficha.aDto());
         }
         return salida;
+    }
+
+    /** Fuente = fichas: solo stock_fichas, cruzada en memoria con computadoras por computadora_ref. */
+    private List<UnidadStockDTO> listarDesdeFichas() {
+        List<StockFicha> fichas;
+        try {
+            fichas = stockFichaRepository.findAll();
+        } catch (Exception ex) {
+            if (ex instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            throw new IllegalStateException("Stock: no se pudo leer stock_fichas", ex);
+        }
+        java.util.Map<String, Computadora> pcs = new java.util.HashMap<>();
+        for (Computadora pc : leer(ColeccionesStock.COMPUTADORAS, computadoraRepository::findAll)) {
+            if (pc != null && pc.getUuid() != null) {
+                pcs.put(pc.getUuid(), pc);
+            }
+        }
+        List<UnidadStockDTO> dtos = new ArrayList<>();
+        for (StockFicha ficha : fichas == null ? List.<StockFicha>of() : fichas) {
+            if (ficha == null || NormalizadorValoresStock.ESTADO_REEMPLAZADA.equalsIgnoreCase(ficha.getEstado())) {
+                continue;
+            }
+            UnidadStockDTO dto = aDto(ficha);
+            Computadora pc = ficha.getComputadoraRef() != null ? pcs.get(ficha.getComputadoraRef()) : null;
+            if (pc != null) {
+                dto.setHostname(pc.getHostname());
+                dto.setTieneAgente(Boolean.TRUE.equals(pc.getTieneAgente()));
+            }
+            dtos.add(dto);
+        }
+        return dtos;
     }
 
     public void backfill() {
@@ -130,7 +163,7 @@ public class StockUnidadesService {
         }
         String codigoLimpio = codigo.trim();
 
-        if (stockFichaRepository != null) {
+        if (usaFichas()) {
             try {
                 StockFicha ficha = stockFichaRepository.findById(codigoLimpio);
                 if (ficha != null) {
@@ -200,8 +233,12 @@ public class StockUnidadesService {
                 ficha.getUbicacion() != null ? ficha.getUbicacion() : ""));
         dto.setCantidad(ficha.getCantidad() != null ? ficha.getCantidad() : 1);
         dto.setLoteOrigen(ficha.getLoteOrigen());
-        dto.setComentarios(ficha.getNotas() != null ? ficha.getNotas() : "");
+        dto.setComentarios(ficha.getComentarios() != null ? ficha.getComentarios() : "");
         dto.setDescripcionCompleta(ficha.getDescripcion() != null ? ficha.getDescripcion() : "");
+        dto.setComputadoraRef(ficha.getComputadoraRef());
+        dto.setAsignacionTipo(ficha.getAsignacionTipo());
+        dto.setResponsableNombre(ficha.getResponsableNombre());
+        dto.setArea(ficha.getArea());
         return dto;
     }
 

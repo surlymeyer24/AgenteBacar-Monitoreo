@@ -170,7 +170,7 @@ public class StockAbmService {
                         .cantidad(dto.getCantidad() != null && dto.getCantidad() > 0 ? dto.getCantidad() : 1)
                         .createdAt(now)
                         .updatedAt(now)
-                        .notas(dto.getComentarios() != null ? dto.getComentarios().trim() : "")
+                        .comentarios(dto.getComentarios() != null ? dto.getComentarios().trim() : "")
                         .build();
                 stockFichaRepository.save(ficha);
             }
@@ -249,7 +249,7 @@ public class StockAbmService {
                 }
                 // aDto expone notas como comentarios; no pisar con dto.notas vacío/ausente
                 if (dto.getComentarios() != null) {
-                    fichaStock.setNotas(dto.getComentarios().trim());
+                    fichaStock.setComentarios(dto.getComentarios().trim());
                 }
                 if (dto.getCantidad() != null && dto.getCantidad() > 0) fichaStock.setCantidad(dto.getCantidad());
                 if (!descSpec.isBlank()) {
@@ -343,7 +343,7 @@ public class StockAbmService {
             StockFicha fichaStock = stockFichaRepository.findById(codigo);
             if (fichaStock != null) {
                 fichaStock.setEstado("BAJA");
-                fichaStock.setNotas((fichaStock.getNotas() != null ? fichaStock.getNotas() + " | " : "") + "Baja: " + motivo);
+                fichaStock.setComentarios((fichaStock.getComentarios() != null ? fichaStock.getComentarios() + " | " : "") + "Baja: " + motivo);
                 fichaStock.setUpdatedAt(Timestamp.now());
                 stockFichaRepository.save(fichaStock);
             }

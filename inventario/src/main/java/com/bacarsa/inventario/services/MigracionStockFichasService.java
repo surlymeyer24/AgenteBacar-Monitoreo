@@ -1,167 +1,414 @@
 package com.bacarsa.inventario.services;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ExecutionException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import com.bacarsa.inventario.dto.MigracionStockFichasResultDTO;
+import com.bacarsa.inventario.models.Celular;
+import com.bacarsa.inventario.models.Computadora;
 import com.bacarsa.inventario.models.MovimientoStock;
+import com.bacarsa.inventario.models.OrigenAlta;
+import com.bacarsa.inventario.models.PerifericoManual;
 import com.bacarsa.inventario.models.StockFicha;
+import com.bacarsa.inventario.repository.CelularRepository;
+import com.bacarsa.inventario.repository.ComputadoraRepository;
 import com.bacarsa.inventario.repository.MovimientoStockRepository;
+import com.bacarsa.inventario.repository.PerifericoManualRepository;
 import com.bacarsa.inventario.repository.StockFichaRepository;
 import com.google.cloud.Timestamp;
 
+/**
+ * Migra el stock a {@code stock_fichas} (única fuente de verdad, plan 2026-12-03).
+ * Lee las colecciones vivas (nunca stock_computadoras). No modifica las colecciones de origen:
+ * solo crea fichas y agrega ficha_codigo a movimientos_stock. Con dryRun=true no escribe nada.
+ */
 @Service
 public class MigracionStockFichasService {
 
     private static final Logger log = LoggerFactory.getLogger(MigracionStockFichasService.class);
+    private static final Pattern PATRON_CODIGO = Pattern.compile("^([A-Z]{2,4})-(\\d+)$");
 
-    private final StockUnidadesService stockUnidadesService;
+    private final PerifericoManualRepository perifericoManualRepository;
+    private final CelularRepository celularRepository;
+    private final ComputadoraRepository computadoraRepository;
     private final StockFichaRepository stockFichaRepository;
     private final MovimientoStockRepository movimientoStockRepository;
 
     public MigracionStockFichasService(
-            StockUnidadesService stockUnidadesService,
+            PerifericoManualRepository perifericoManualRepository,
+            CelularRepository celularRepository,
+            ComputadoraRepository computadoraRepository,
             StockFichaRepository stockFichaRepository,
             MovimientoStockRepository movimientoStockRepository) {
-        this.stockUnidadesService = stockUnidadesService;
+        this.perifericoManualRepository = perifericoManualRepository;
+        this.celularRepository = celularRepository;
+        this.computadoraRepository = computadoraRepository;
         this.stockFichaRepository = stockFichaRepository;
         this.movimientoStockRepository = movimientoStockRepository;
     }
 
-    public MigracionStockFichasResultDTO migrar(boolean sobrescribir) throws ExecutionException, InterruptedException {
-        log.info("Iniciando migración a stock_fichas (sobrescribir={})...", sobrescribir);
-        List<String> errores = new ArrayList<>();
-        int fichasCreadas = 0;
-        int fichasOmitidas = 0;
-        int movimientosVinculados = 0;
+    /** Unidad candidata a ficha, con el código que traía (o null si hay que generarlo). */
+    private record Candidata(String coleccion, String id, String codigoOriginal, String prefijo, StockFicha ficha) {
+    }
 
-        List<FichaLectura> fichasLectura = stockUnidadesService.leerFichas();
-        Set<String> codigosProcesados = new HashSet<>();
+    public MigracionStockFichasResultDTO migrar(boolean sobrescribir, boolean dryRun)
+            throws ExecutionException, InterruptedException {
+        log.info("Migración stock_fichas: sobrescribir={} dryRun={}", sobrescribir, dryRun);
+        MigracionStockFichasResultDTO r = MigracionStockFichasResultDTO.builder().dryRun(dryRun).build();
 
-        for (FichaLectura ficha : fichasLectura) {
-            String codigo = ficha.getCodigoInterno();
-            if (codigo == null || codigo.isBlank()) {
-                codigo = ficha.getId();
+        List<Computadora> pcs = nn(computadoraRepository.findAll());
+        Set<String> uuidsPc = new HashSet<>();
+        for (Computadora pc : pcs) {
+            if (pc != null && pc.getUuid() != null) {
+                uuidsPc.add(pc.getUuid());
             }
-            if (codigo == null || codigo.isBlank()) {
-                fichasOmitidas++;
+        }
+
+        List<Candidata> candidatas = new ArrayList<>();
+        for (PerifericoManual p : nn(perifericoManualRepository.findAll())) {
+            if (p == null || p.getId() == null) continue;
+            if (uuidsPc.contains(p.getId())) {
+                omitir(r, ColeccionesStock.PERIFERICOS_MANUALES, p.getId(), p.getCodigoInterno(), "fantasma_backfill");
                 continue;
             }
-            codigo = codigo.trim();
-
-            if (codigosProcesados.contains(codigo)) {
-                log.warn("Código duplicado en proyección de stock: {}, omitiendo ocurrencia secundaria", codigo);
-                fichasOmitidas++;
+            // marcarAbsorbidoPorAgente deja estadoActual "Reemplazada" (el modelo no mapea "absorbido").
+            if (esEstado(p.getEstadoActual() != null ? p.getEstadoActual().getNombre() : null, "reemplazada")) {
+                omitir(r, ColeccionesStock.PERIFERICOS_MANUALES, p.getId(), p.getCodigoInterno(), "absorbido");
                 continue;
             }
+            candidatas.add(desdePeriferico(p, r));
+        }
+        for (Celular c : nn(celularRepository.findAll())) {
+            if (c == null || c.getId() == null) continue;
+            candidatas.add(desdeCelular(c));
+        }
+        for (Computadora pc : pcs) {
+            if (pc == null || pc.getUuid() == null) continue;
+            if (!pcEntraEnStock(pc)) {
+                omitir(r, ColeccionesStock.COMPUTADORAS, pc.getUuid(), pc.getCodigoInterno(), "detectada_sin_ingresar");
+                continue;
+            }
+            candidatas.add(desdeComputadora(pc, r));
+        }
 
+        // Colisiones: un mismo código en más de una unidad → no se escribe ninguna.
+        Map<String, List<Candidata>> porCodigo = new LinkedHashMap<>();
+        Map<String, Integer> maxPorPrefijo = new HashMap<>();
+        for (Candidata c : candidatas) {
+            String cod = codigoValido(c.codigoOriginal());
+            if (cod != null) {
+                porCodigo.computeIfAbsent(cod, k -> new ArrayList<>()).add(c);
+                acumularMax(maxPorPrefijo, cod);
+            }
+        }
+        Set<String> colisionados = new HashSet<>();
+        for (Map.Entry<String, List<Candidata>> e : porCodigo.entrySet()) {
+            if (e.getValue().size() > 1) {
+                colisionados.add(e.getKey());
+                List<String> refs = new ArrayList<>();
+                for (Candidata c : e.getValue()) refs.add(c.coleccion() + "/" + c.id());
+                r.getColisiones().add(e.getKey() + " → " + String.join(", ", refs));
+            }
+        }
+
+        Timestamp ahora = Timestamp.now();
+        for (Candidata c : candidatas) {
+            String codigo = codigoValido(c.codigoOriginal());
+            if (codigo != null && colisionados.contains(codigo)) {
+                omitir(r, c.coleccion(), c.id(), codigo, "colision");
+                continue;
+            }
+            if (codigo == null) {
+                codigo = siguiente(maxPorPrefijo, c.prefijo());
+                r.getCodigosGenerados().add(c.coleccion() + "/" + c.id() + " → " + codigo);
+            }
+            StockFicha ficha = c.ficha();
+            ficha.setCodigoInterno(codigo);
+            ficha.setUpdatedAt(ahora);
+            if (ficha.getCreatedAt() == null) ficha.setCreatedAt(ahora);
+
+            sumar(r.getTotalesPorColeccion(), c.coleccion());
+            sumar(r.getTotalesPorEstado(), ficha.getEstado());
+            sumar(r.getTotalesPorUbicacion(), ficha.getUbicacion());
+
+            if (dryRun) {
+                r.setFichasCreadas(r.getFichasCreadas() + 1);
+                continue;
+            }
             try {
                 StockFicha existente = stockFichaRepository.findById(codigo);
                 if (existente != null && !sobrescribir) {
-                    codigosProcesados.add(codigo);
-                    fichasOmitidas++;
+                    omitir(r, c.coleccion(), c.id(), codigo, "ya_existe");
                     continue;
                 }
-
-                StockFicha nueva = construirFicha(codigo, ficha);
-                stockFichaRepository.save(nueva);
-                codigosProcesados.add(codigo);
-                fichasCreadas++;
+                if (existente != null && existente.getCreatedAt() != null) {
+                    ficha.setCreatedAt(existente.getCreatedAt());
+                }
+                stockFichaRepository.save(ficha);
+                r.setFichasCreadas(r.getFichasCreadas() + 1);
             } catch (Exception ex) {
+                if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
                 String err = "Error al migrar ficha codigo=" + codigo + ": " + ex.getMessage();
                 log.error(err, ex);
-                errores.add(err);
+                r.getErrores().add(err);
             }
         }
 
-        // Paso 2: Vincular movimientos existentes con ficha_codigo
+        if (!dryRun) {
+            vincularMovimientos(r);
+        }
+
+        r.setFichasOmitidas(r.getOmitidas().size());
+        r.setMensaje(String.format(
+                "%s Fichas %s: %d, omitidas: %d, colisiones: %d, códigos generados: %d, movimientos vinculados: %d, errores: %d",
+                dryRun ? "[DRY-RUN]" : "Migración completada.",
+                dryRun ? "a crear" : "creadas",
+                r.getFichasCreadas(), r.getFichasOmitidas(), r.getColisiones().size(),
+                r.getCodigosGenerados().size(), r.getMovimientosVinculados(), r.getErrores().size()));
+        log.info(r.getMensaje());
+        return r;
+    }
+
+    // ---------------- Armado por colección ----------------
+
+    private Candidata desdePeriferico(PerifericoManual p, MigracionStockFichasResultDTO r) {
+        FichaLectura lectura = ProyeccionStock.desdePeriferico(p);
+        String estadoRaw = p.getEstadoActual() != null ? p.getEstadoActual().getNombre() : null;
+        String estado = NormalizadorValoresStock.estadoFicha(estadoRaw);
+        boolean enPc = noVacio(p.getComputadoraUuid()) || noVacio(p.getComputadoraHostname());
+        if (enPc && !NormalizadorValoresStock.ESTADO_BAJA.equals(estado)) {
+            estado = NormalizadorValoresStock.ESTADO_ASIGNADA;
+        }
+        StockFicha f = base(lectura, estado)
+                .marca(trim(p.getFabricante()))
+                .modelo(trim(p.getNombre()))
+                .condicion(NormalizadorValoresStock.condicionFicha(p.getCondicion()))
+                .comentarios(primero(p.getComentarios(), p.getNotas()))
+                .cantidad(p.getCantidad() > 0 ? p.getCantidad() : 1)
+                .createdAt(parsear(p.getFechaAlta()))
+                .build();
+        if (NormalizadorValoresStock.ESTADO_ASIGNADA.equals(estado)) {
+            if (enPc) {
+                f.setAsignacionTipo("PC");
+                f.setResponsableNombre(primero(p.getComputadoraHostname(), p.getComputadoraUuid()));
+                f.setUbicacion(null);
+            } else if (noVacio(p.getResponsable())) {
+                f.setAsignacionTipo("PERSONA");
+                f.setResponsableNombre(p.getResponsable().trim());
+                f.setUbicacion(null);
+            } else if (noVacio(p.getUbicacion()) && !esDeposito(p.getUbicacion())) {
+                f.setAsignacionTipo("AREA");
+                f.setArea(NormalizadorValoresStock.ubicacionFicha(p.getUbicacion()));
+                f.setUbicacion(null);
+            } else {
+                anotar(r, ColeccionesStock.PERIFERICOS_MANUALES, p.getId(), "asignada_sin_responsable");
+            }
+        } else {
+            f.setUbicacion(NormalizadorValoresStock.ubicacionFicha(p.getUbicacion()));
+        }
+        return new Candidata(ColeccionesStock.PERIFERICOS_MANUALES, p.getId(), p.getCodigoInterno(),
+                prefijoDe(lectura, "OTR"), f);
+    }
+
+    private Candidata desdeCelular(Celular c) {
+        FichaLectura lectura = ProyeccionStock.desdeCelular(c);
+        String estado = NormalizadorValoresStock.estadoFicha(c.getEstado());
+        StockFicha f = base(lectura, estado)
+                .marca(trim(c.getMarca()))
+                .modelo(trim(c.getModelo()))
+                .condicion(NormalizadorValoresStock.condicionFicha(c.getCondicion()))
+                .build();
+        if (NormalizadorValoresStock.ESTADO_ASIGNADA.equals(estado)) {
+            if (noVacio(c.getResponsable())) {
+                f.setAsignacionTipo("PERSONA");
+                f.setResponsableNombre(c.getResponsable().trim());
+            } else if (noVacio(c.getArea())) {
+                f.setAsignacionTipo("AREA");
+            }
+            if (noVacio(c.getArea())) {
+                f.setArea(NormalizadorValoresStock.ubicacionFicha(c.getArea()));
+            }
+            f.setUbicacion(null);
+        } else {
+            f.setUbicacion(NormalizadorValoresStock.UBICACION_DEPOSITO);
+        }
+        return new Candidata(ColeccionesStock.CELULARES, c.getId(), c.getCodigoInterno(), "CEL", f);
+    }
+
+    private Candidata desdeComputadora(Computadora pc, MigracionStockFichasResultDTO r) {
+        FichaLectura lectura = ProyeccionStock.desdeComputadora(pc);
+        String estadoRaw = pc.getEstadoActual() != null ? pc.getEstadoActual().getNombre() : null;
+        String estado = Boolean.TRUE.equals(pc.getEnDeposito())
+                ? NormalizadorValoresStock.ESTADO_EN_DEPOSITO
+                : NormalizadorValoresStock.estadoFicha(estadoRaw);
+        StockFicha f = base(lectura, estado)
+                .computadoraRef(pc.getUuid())
+                .condicion(NormalizadorValoresStock.condicionFicha(pc.getCondicion()))
+                .comentarios(trim(pc.getNotas()))
+                .build();
+        if (NormalizadorValoresStock.ESTADO_ASIGNADA.equals(estado)) {
+            String responsable = primero(pc.getResponsableInventario(), pc.getUsuarioActual());
+            String area = pc.getUbicacion() != null ? pc.getUbicacion().name() : null;
+            if (noVacio(area)) {
+                f.setArea(NormalizadorValoresStock.ubicacionFicha(area));
+            }
+            String tipoAsig = pc.getAsignacionTipo() != null ? pc.getAsignacionTipo().trim().toUpperCase(Locale.ROOT) : "";
+            if ("PERSONA".equals(tipoAsig) || "AREA".equals(tipoAsig)) {
+                f.setAsignacionTipo(tipoAsig);
+            } else if (noVacio(responsable)) {
+                f.setAsignacionTipo("PERSONA");
+            } else if (noVacio(area)) {
+                f.setAsignacionTipo("AREA");
+            } else {
+                anotar(r, ColeccionesStock.COMPUTADORAS, pc.getUuid(), "asignada_sin_responsable");
+            }
+            if (noVacio(responsable)) {
+                f.setResponsableNombre(responsable.trim());
+            }
+            f.setUbicacion(null);
+        } else {
+            f.setUbicacion(NormalizadorValoresStock.ubicacionFicha(pc.getUbicacionStock()));
+        }
+        String prefijo = lectura.getPrefijo() != null ? lectura.getPrefijo() : CodigoStockPc.prefijo(
+                pc.getTipoEquipo() != null ? pc.getTipoEquipo().getTipo() : null);
+        return new Candidata(ColeccionesStock.COMPUTADORAS, pc.getUuid(), pc.getCodigoInterno(), prefijo, f);
+    }
+
+    /** PCs que pasan a ficha: con código válido, alta desde stock o en depósito. El resto va a la bandeja. */
+    static boolean pcEntraEnStock(Computadora pc) {
+        return codigoValido(pc.getCodigoInterno()) != null
+                || pc.getOrigenAlta() == OrigenAlta.STOCK
+                || Boolean.TRUE.equals(pc.getEnDeposito());
+    }
+
+    private StockFicha.StockFichaBuilder base(FichaLectura lectura, String estado) {
+        String tipo = normalizarTipo(lectura.getTipo());
+        String descripcion = lectura.getDescripcionCompleta();
+        if (descripcion == null || descripcion.isBlank()) {
+            String mm = ((lectura.getMarca() != null ? lectura.getMarca() : "") + " "
+                    + (lectura.getModelo() != null ? lectura.getModelo() : "")).trim();
+            descripcion = !mm.isBlank() ? mm : tipo;
+        }
+        return StockFicha.builder()
+                .tipo(tipo)
+                .descripcion(descripcion)
+                .serieOImei(lectura.getSerieOImei() != null ? lectura.getSerieOImei() : "")
+                .estado(estado)
+                .refOrigen(lectura.getColeccion() + "/" + lectura.getId())
+                .cantidad(1);
+    }
+
+    // ---------------- Movimientos ----------------
+
+    private void vincularMovimientos(MigracionStockFichasResultDTO r) {
         try {
-            List<MovimientoStock> movimientos = movimientoStockRepository.findAll();
-            for (MovimientoStock mov : movimientos) {
-                if (mov.getId() == null || mov.getId().isBlank()) {
-                    continue;
-                }
-                String fichaCodigo = mov.getFichaCodigo();
-                if (fichaCodigo != null && !fichaCodigo.isBlank()) {
-                    continue; // ya vinculado
-                }
-                String codigoMov = mov.getCodigo();
-                if (codigoMov != null && !codigoMov.isBlank()) {
-                    String normalizado = codigoMov.trim();
-                    movimientoStockRepository.update(mov.getId(), Map.of("ficha_codigo", normalizado));
-                    movimientosVinculados++;
+            for (MovimientoStock mov : nn(movimientoStockRepository.findAll())) {
+                if (mov.getId() == null || mov.getId().isBlank()) continue;
+                if (noVacio(mov.getFichaCodigo())) continue;
+                if (noVacio(mov.getCodigo())) {
+                    movimientoStockRepository.update(mov.getId(), Map.of("ficha_codigo", mov.getCodigo().trim()));
+                    r.setMovimientosVinculados(r.getMovimientosVinculados() + 1);
                 }
             }
         } catch (Exception ex) {
+            if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
             String err = "Error al actualizar movimientos_stock con ficha_codigo: " + ex.getMessage();
             log.error(err, ex);
-            errores.add(err);
+            r.getErrores().add(err);
         }
-
-        String mensaje = String.format("Migración completada. Fichas creadas: %d, Fichas omitidas: %d, Movimientos vinculados: %d. Errores: %d",
-                fichasCreadas, fichasOmitidas, movimientosVinculados, errores.size());
-        log.info(mensaje);
-
-        return MigracionStockFichasResultDTO.builder()
-                .fichasCreadas(fichasCreadas)
-                .fichasOmitidas(fichasOmitidas)
-                .movimientosVinculados(movimientosVinculados)
-                .errores(errores)
-                .mensaje(mensaje)
-                .build();
     }
 
-    private StockFicha construirFicha(String codigo, FichaLectura ficha) {
-        String tipo = normalizarTipo(ficha.getTipo());
-        String estado = normalizarEstado(ficha.getEstadoDeposito(), ficha.getMotivoOmitir());
-        String condicion = normalizarCondicion(ficha.getCondicion());
+    // ---------------- Códigos ----------------
 
-        String descripcion = ficha.getDescripcionCompleta();
-        if (descripcion == null || descripcion.isBlank()) {
-            String marcaModelo = ((ficha.getMarca() != null ? ficha.getMarca() : "") + " " +
-                                  (ficha.getModelo() != null ? ficha.getModelo() : "")).trim();
-            descripcion = !marcaModelo.isBlank() ? marcaModelo : tipo;
+    static String codigoValido(String raw) {
+        if (raw == null) return null;
+        String c = raw.trim().toUpperCase(Locale.ROOT);
+        return PATRON_CODIGO.matcher(c).matches() ? c : null;
+    }
+
+    private static void acumularMax(Map<String, Integer> max, String codigo) {
+        Matcher m = PATRON_CODIGO.matcher(codigo);
+        if (m.matches()) {
+            max.merge(m.group(1), Integer.parseInt(m.group(2)), Math::max);
         }
+    }
 
-        String ubicacion = ficha.getUbicacion();
-        if ((ubicacion == null || ubicacion.isBlank()) && "EN_DEPOSITO".equals(estado)) {
-            ubicacion = "Depósito Sistemas";
+    private static String siguiente(Map<String, Integer> max, String prefijo) {
+        String p = prefijo == null || prefijo.isBlank() ? "OTR" : prefijo.trim().toUpperCase(Locale.ROOT);
+        int n = max.getOrDefault(p, 0) + 1;
+        max.put(p, n);
+        return p + "-" + n;
+    }
+
+    private static String prefijoDe(FichaLectura lectura, String porDefecto) {
+        return lectura.getPrefijo() != null && !lectura.getPrefijo().isBlank() ? lectura.getPrefijo() : porDefecto;
+    }
+
+    // ---------------- Helpers ----------------
+
+    private static void omitir(MigracionStockFichasResultDTO r, String coleccion, String id, String codigo, String motivo) {
+        Map<String, String> fila = new TreeMap<>();
+        fila.put("coleccion", coleccion);
+        fila.put("id", id);
+        fila.put("codigo", codigo == null ? "" : codigo);
+        fila.put("motivo", motivo);
+        r.getOmitidas().add(fila);
+    }
+
+    private static void anotar(MigracionStockFichasResultDTO r, String coleccion, String id, String nota) {
+        r.getAdvertencias().add(coleccion + "/" + id + ": " + nota);
+    }
+
+    private static void sumar(Map<String, Integer> m, String clave) {
+        m.merge(clave == null || clave.isBlank() ? "(vacío)" : clave, 1, Integer::sum);
+    }
+
+    private static boolean esEstado(String raw, String esperado) {
+        return raw != null && NormalizadorValoresStock.clave(raw).equals(esperado);
+    }
+
+    private static boolean esDeposito(String ubicacion) {
+        return NormalizadorValoresStock.UBICACION_DEPOSITO.equals(NormalizadorValoresStock.ubicacionFicha(ubicacion));
+    }
+
+    private static Timestamp parsear(String fecha) {
+        if (fecha == null || fecha.isBlank()) return null;
+        try {
+            String f = fecha.trim();
+            return Timestamp.parseTimestamp(f.length() == 10 ? f + "T00:00:00Z" : f);
+        } catch (Exception e) {
+            return null;
         }
+    }
 
-        String refOrigen = ficha.getColeccion() != null && ficha.getId() != null
-                ? ficha.getColeccion() + "/" + ficha.getId()
-                : null;
+    private static boolean noVacio(String s) {
+        return s != null && !s.isBlank();
+    }
 
-        Timestamp now = Timestamp.now();
+    private static String trim(String s) {
+        return s == null ? "" : s.trim();
+    }
 
-        return StockFicha.builder()
-                .codigoInterno(codigo)
-                .tipo(tipo)
-                .descripcion(descripcion)
-                .marca(ficha.getMarca() != null ? ficha.getMarca() : "")
-                .modelo(ficha.getModelo() != null ? ficha.getModelo() : "")
-                .serieOImei(ficha.getSerieOImei() != null ? ficha.getSerieOImei() : "")
-                .estado(estado)
-                .responsableId(null)
-                .responsableNombre(null)
-                .area(null)
-                .ubicacion(ubicacion != null ? ubicacion : "")
-                .condicion(condicion)
-                .refOrigen(refOrigen)
-                .cantidad(ficha.getCantidad() != null && ficha.getCantidad() > 0 ? ficha.getCantidad() : 1)
-                .createdAt(now)
-                .updatedAt(now)
-                .notas(ficha.getComentarios() != null ? ficha.getComentarios() : "")
-                .build();
+    private static String primero(String a, String b) {
+        return noVacio(a) ? a.trim() : (noVacio(b) ? b.trim() : "");
+    }
+
+    private static <T> List<T> nn(List<T> l) {
+        return l == null ? List.of() : l;
     }
 
     private String normalizarTipo(String tipoRaw) {
@@ -188,42 +435,5 @@ public class MigracionStockFichasService {
             case "TELEFONO_IP", "TELEFONO" -> "TELEFONO_IP";
             default -> t;
         };
-    }
-
-    private String normalizarEstado(String estadoRaw, String motivoOmitir) {
-        if (motivoOmitir != null && !motivoOmitir.isBlank()) {
-            String m = motivoOmitir.trim().toLowerCase(Locale.ROOT);
-            if (m.contains("asignad") || m.contains("operativo")) {
-                return "ASIGNADA";
-            }
-        }
-        if (estadoRaw == null || estadoRaw.isBlank()) {
-            return "EN_DEPOSITO";
-        }
-        String e = estadoRaw.trim().toUpperCase(Locale.ROOT);
-        if (e.contains("BAJA") || e.contains("ROTO") || e.contains("SCRAP")) {
-            return "BAJA";
-        }
-        if (e.contains("REPARACION") || e.contains("MANTENIMIENTO") || e.contains("SERVICIO")) {
-            return "EN_MANTENIMIENTO";
-        }
-        if (e.contains("ASIGNAD") || e.contains("OPERATIV") || e.contains("EN_USO") || e.contains("EN USO") || e.contains("ACTIVA")) {
-            return "ASIGNADA";
-        }
-        return "EN_DEPOSITO";
-    }
-
-    private String normalizarCondicion(String condicionRaw) {
-        if (condicionRaw == null || condicionRaw.isBlank()) {
-            return "USADA";
-        }
-        String c = condicionRaw.trim().toUpperCase(Locale.ROOT);
-        if (c.contains("NUEV")) {
-            return "NUEVA";
-        }
-        if (c.contains("REPAR") || c.contains("RECUPER")) {
-            return "REPARADA";
-        }
-        return "USADA";
     }
 }

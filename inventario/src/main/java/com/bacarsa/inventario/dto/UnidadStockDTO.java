@@ -26,4 +26,11 @@ public class UnidadStockDTO {
     private String cpuModelo;
     private Integer ramTotalGb;
     private String discoResumen;
+    /** Solo con fuente=fichas: datos vivos de computadoras/{computadora_ref}. */
+    private String hostname;
+    private Boolean tieneAgente;
+    private String computadoraRef;
+    private String asignacionTipo;
+    private String responsableNombre;
+    private String area;
 }

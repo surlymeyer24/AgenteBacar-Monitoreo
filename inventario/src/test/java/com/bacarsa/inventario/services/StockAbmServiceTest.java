@@ -285,11 +285,11 @@ class StockAbmServiceTest {
     }
 
     @Test
-    void modificar_stockFicha_guardaComentariosEnNotas() throws Exception {
+    void modificar_stockFicha_guardaComentarios() throws Exception {
         StockFicha existente = StockFicha.builder()
                 .codigoInterno("TEC-3")
                 .tipo("teclado")
-                .notas("nota previa")
+                .comentarios("nota previa")
                 .build();
         when(stockFichaRepository.findById("TEC-3")).thenReturn(existente);
         when(stockUnidadesService.leerFichas()).thenReturn(List.of());
@@ -303,7 +303,7 @@ class StockAbmServiceTest {
 
         ArgumentCaptor<StockFicha> fichaCaptor = ArgumentCaptor.forClass(StockFicha.class);
         verify(stockFichaRepository).save(fichaCaptor.capture());
-        assertEquals("comentario visible", fichaCaptor.getValue().getNotas());
+        assertEquals("comentario visible", fichaCaptor.getValue().getComentarios());
     }
 
     @Test
