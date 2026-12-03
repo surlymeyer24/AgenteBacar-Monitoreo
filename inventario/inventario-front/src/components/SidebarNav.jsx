@@ -36,7 +36,7 @@ import { useConciliacionesPendientesCount } from '../hooks/useConciliacionesPend
 export default function SidebarNav({ sidebarCollapsed, onMobileClose }) {
   const location = useLocation();
   const { data: conciliacionesData } = useConciliacionesPendientesCount();
-  const conciliacionesCount = conciliacionesData?.count ?? 3;
+  const conciliacionesCount = conciliacionesData?.count ?? 0;
 
   const navItemClass = ({ isActive }) =>
     `nav-link w-full text-left flex items-center ${

@@ -89,6 +89,29 @@ public class ConciliacionStockRepository {
         }
     }
 
+    /**
+     * Sugerencia PENDIENTE del agente con ese origen, o null. Sirve para no crear una
+     * sugerencia nueva en cada reporte del mismo agente.
+     */
+    public ConciliacionStock findPendientePorAgente(String agenteUuid,
+            com.bacarsa.inventario.models.OrigenConciliacion origen)
+            throws ExecutionException, InterruptedException {
+        if (agenteUuid == null || agenteUuid.isBlank()) {
+            return null;
+        }
+        QuerySnapshot snap = firestore.collection(collectionName)
+                .whereEqualTo("agente_uuid", agenteUuid)
+                .limit(100)
+                .get().get();
+        for (QueryDocumentSnapshot doc : snap.getDocuments()) {
+            ConciliacionStock c = documentToModel(doc);
+            if (c.getDecision() == DecisionConciliacion.PENDIENTE && c.getOrigen() == origen) {
+                return c;
+            }
+        }
+        return null;
+    }
+
     public ConciliacionStock findByAgenteAndSnapshotClave(String agenteUuid, String snapshotClave)
             throws ExecutionException, InterruptedException {
         QuerySnapshot snap = firestore.collection(collectionName)

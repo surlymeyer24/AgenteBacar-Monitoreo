@@ -182,6 +182,12 @@ public class MatchingIdentidadService {
         if (resolucion == null || resolucion.decision() != Decision.CONFLICTO) {
             return null;
         }
+        // Dedupe: un conflicto pendiente por agente, no uno por reporte.
+        ConciliacionStock existente = conciliacionStockRepository.findPendientePorAgente(
+                agenteUuid, OrigenConciliacion.IDENTIDAD_DUDOSA);
+        if (existente != null) {
+            return existente.getId();
+        }
         List<Computadora> pcs = resolucion.candidatosPc() == null ? List.of() : resolucion.candidatosPc();
         List<PerifericoManual> mans = resolucion.candidatosManual() == null
                 ? List.of() : resolucion.candidatosManual();
