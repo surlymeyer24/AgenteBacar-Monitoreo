@@ -56,10 +56,10 @@ class ComputadoraServiceIngresoStockTest {
     }
 
     @Test
-    void conStockFichasEnUsoCreaLaFichaConElCodigo() throws Exception {
+    void conFuenteFichasCreaLaFichaVinculadaAunqueLaColeccionEsteVacia() throws Exception {
         when(repo.findByUuid("SURLY-PC")).thenReturn(pcSinCodigo());
-        StockFicha otra = StockFicha.builder().codigoInterno("MON-1").estado("EN_DEPOSITO").build();
-        when(fichas.findAll()).thenReturn(List.of(otra));
+        when(unidades.usaFichas()).thenReturn(true);
+        when(fichas.findAll()).thenReturn(List.of());
         when(unidades.leerFichas()).thenReturn(List.of());
 
         service.ingresarStock("SURLY-PC", new IngresarStockDTO(), "uid");
@@ -68,5 +68,7 @@ class ComputadoraServiceIngresoStockTest {
         verify(fichas).save(guardada.capture());
         assertEquals("PC-1", guardada.getValue().getCodigoInterno());
         assertEquals("EN_DEPOSITO", guardada.getValue().getEstado());
+        assertEquals("SURLY-PC", guardada.getValue().getComputadoraRef());
+        assertEquals("deposito", guardada.getValue().getUbicacion());
     }
 }

@@ -83,6 +83,25 @@ class ComputadoraHistorialReglasTest {
     }
 
     @Test
+    void reporteDelAgenteNoSacaLaPcDelDeposito() {
+        Map<String, Object> alta = new LinkedHashMap<>();
+        alta.put("uuid", "guid-dep");
+        alta.put("hostname", "PC-DEP");
+        alta.put("ultima_sincronizacion", AHORA);
+        Map<String, Object> doc = new HashMap<>(ComputadoraHistorialReglas.reporteAgente(null, alta, AHORA).campos());
+        doc.put("en_deposito", true);
+
+        Map<String, Object> reporte = new LinkedHashMap<>();
+        reporte.put("uuid", "guid-dep");
+        reporte.put("hostname", "PC-DEP-FORMATEADA");
+        reporte.put("ultima_sincronizacion", DESPUES);
+        EscrituraHistorial esc = ComputadoraHistorialReglas.reporteAgente(doc, reporte, DESPUES);
+
+        assertFalse(esc.campos().containsKey("en_deposito"));
+        assertEquals("PC-DEP-FORMATEADA", esc.campos().get("hostname"));
+    }
+
+    @Test
     void reporteActualizaHostnameYNoPersisteBiosPlaceholder() {
         Map<String, Object> alta = new LinkedHashMap<>();
         alta.put("uuid", "guid-estable");

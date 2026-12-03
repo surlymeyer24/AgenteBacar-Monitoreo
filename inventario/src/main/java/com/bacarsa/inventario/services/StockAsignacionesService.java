@@ -111,6 +111,10 @@ public class StockAsignacionesService {
             }
         }
 
+        if (fichaLote == null && usaFichas()) {
+            throw new com.bacarsa.inventario.exception.ApiConflictException(
+                    "La unidad " + codigo + " no tiene ficha en stock_fichas");
+        }
         FichaLectura ficha = buscarFicha(codigo);
         int disponibleFicha = ficha.getCantidad() != null && ficha.getCantidad() > 0 ? ficha.getCantidad() : 1;
         if (fichaLote == null) {
@@ -171,13 +175,19 @@ public class StockAsignacionesService {
             if (ColeccionesStock.COMPUTADORAS.equals(ficha.getColeccion())) {
                 Map<String, Object> fichaPc = new HashMap<>();
                 fichaPc.put("en_deposito", false);
+                // C2: computadoras.ubicacion es un enum; un área de catálogo que no existe en
+                // Ubicacion rompe la lectura de la PC. El área queda igual en la ficha.
+                String areaEnum = areaEnumValida(area);
+                fichaPc.put("asignacion_tipo", esArea ? "AREA" : "PERSONA");
                 if (esArea) {
                     fichaPc.put("responsableInventario", null);
-                    fichaPc.put("ubicacion", area);
+                    if (areaEnum != null) {
+                        fichaPc.put("ubicacion", areaEnum);
+                    }
                 } else {
                     fichaPc.put("responsableInventario", responsable);
-                    if (!area.isBlank()) {
-                        fichaPc.put("ubicacion", area);
+                    if (areaEnum != null) {
+                        fichaPc.put("ubicacion", areaEnum);
                     }
                 }
                 ActorHistorial actor = new ActorHistorial(actorUid, actorUid);
@@ -214,16 +224,16 @@ public class StockAsignacionesService {
                             : codigo;
                     StockFicha fichaStock = stockFichaRepository.findById(codFicha);
                     if (fichaStock != null) {
-                        fichaStock.setEstado("ASIGNADA");
+                        fichaStock.setEstado(NormalizadorValoresStock.ESTADO_ASIGNADA);
+                        fichaStock.setAsignacionTipo(esArea ? "AREA" : "PERSONA");
                         fichaStock.setResponsableNombre(esArea ? null : responsable);
                         String respId = dto.getResponsableId() != null && !dto.getResponsableId().isBlank()
                                 ? dto.getResponsableId()
                                 : com.bacarsa.inventario.util.ResponsableSlugHelper.slugDeNombre(responsable);
                         fichaStock.setResponsableId(esArea ? null : respId);
-                        fichaStock.setArea(area);
-                        if (!area.isBlank()) {
-                            fichaStock.setUbicacion(area);
-                        }
+                        fichaStock.setArea(area.isBlank() ? null : NormalizadorValoresStock.ubicacionFicha(area));
+                        // ubicacion es la del depósito; asignada no tiene.
+                        fichaStock.setUbicacion(null);
                         fichaStock.setUpdatedAt(Timestamp.now());
                         stockFichaRepository.save(fichaStock);
                     }
@@ -259,6 +269,10 @@ public class StockAsignacionesService {
             return devolverALoteLegacy(movHijaLegacy, dto, uid);
         }
 
+        if (fichaHija == null && usaFichas()) {
+            throw new com.bacarsa.inventario.exception.ApiConflictException(
+                    "La unidad " + codigo + " no tiene ficha en stock_fichas");
+        }
         FichaLectura ficha = buscarFicha(codigo);
         String id = ficha.getId();
         String actorUid = (uid == null || uid.isBlank()) ? "SISTEMA" : uid.trim();
@@ -275,7 +289,11 @@ public class StockAsignacionesService {
             Map<String, Object> updates = new HashMap<>();
             updates.put("responsable_inventario", null);
             updates.put("usuarioActual", null);
-            updates.put("ubicacion", "DEPOSITO");
+            // C2: "DEPOSITO" no existe en el enum Ubicacion. El depósito se marca con en_deposito/ubicacion_stock.
+            updates.put("ubicacion", null);
+            updates.put("en_deposito", true);
+            updates.put("asignacion_tipo", null);
+            updates.put("ubicacion_stock", NormalizadorValoresStock.UBICACION_DEPOSITO);
             updates.put("estadoActual", mapaEstado("SIN_ASIGNAR", "STOCK", motivo));
             cerrarTramoLegacyDePc(id, updates);
             computadoraRepository.mergeUpdates(id, updates);
@@ -293,7 +311,7 @@ public class StockAsignacionesService {
         } else {
             Map<String, Object> updates = new HashMap<>();
             updates.put("responsable", null);
-            updates.put("ubicacion", "DEPOSITO");
+            updates.put("ubicacion", NormalizadorValoresStock.UBICACION_DEPOSITO);
             updates.put("computadora_hostname", null);
             updates.put("computadora_uuid", null);
             updates.put("estadoActual", mapaEstado("SIN_ASIGNAR", "STOCK", motivo));
@@ -346,7 +364,7 @@ public class StockAsignacionesService {
         devMov.setEstadoNuevo("Sin Asignar");
         devMov.setDescripcionCompleta(ficha.getDescripcionCompleta());
         devMov.setUbicacionOrigen(ultimaArea);
-        devMov.setUbicacionDestino("DEPOSITO");
+        devMov.setUbicacionDestino(NormalizadorValoresStock.UBICACION_DEPOSITO);
         devMov.setCantidad(ficha.getCantidad() != null && ficha.getCantidad() > 0 ? ficha.getCantidad() : 1);
 
         if (stockFichaRepository != null) {
@@ -354,11 +372,12 @@ public class StockAsignacionesService {
                 StockFicha fichaStock = stockFichaRepository.findById(devCodigo);
                 if (fichaStock != null) {
                     devMov.setCantidad(fichaStock.getCantidad() != null ? fichaStock.getCantidad() : 1);
-                    fichaStock.setEstado("EN_DEPOSITO");
+                    fichaStock.setEstado(NormalizadorValoresStock.ESTADO_EN_DEPOSITO);
                     fichaStock.setResponsableNombre(null);
                     fichaStock.setResponsableId(null);
                     fichaStock.setArea(null);
-                    fichaStock.setUbicacion("Depósito Sistemas");
+                    fichaStock.setAsignacionTipo(null);
+                    fichaStock.setUbicacion(NormalizadorValoresStock.UBICACION_DEPOSITO);
                     fichaStock.setUpdatedAt(Timestamp.now());
                     stockFichaRepository.save(fichaStock);
                 }
@@ -633,10 +652,19 @@ public class StockAsignacionesService {
 
     private FichaLectura buscarFicha(String codigo) {
         String codigoLimpio = codigo.trim();
-        for (FichaLectura ficha : stockUnidadesService.leerFichas()) {
+        List<FichaLectura> lecturas = stockUnidadesService.leerFichas();
+        for (FichaLectura ficha : lecturas) {
             if (codigoLimpio.equalsIgnoreCase(ficha.getCodigoInterno())
                     || codigoLimpio.equalsIgnoreCase(ficha.getId())) {
                 return ficha;
+            }
+        }
+        StockFicha fichaStockRef = buscarFichaStock(codigoLimpio);
+        if (fichaStockRef != null && fichaStockRef.getRefOrigen() != null) {
+            for (FichaLectura ficha : lecturas) {
+                if (fichaStockRef.getRefOrigen().equals(ficha.getColeccion() + "/" + ficha.getId())) {
+                    return ficha;
+                }
             }
         }
         try {
@@ -708,6 +736,22 @@ public class StockAsignacionesService {
             case "telefono_ip", "teléfono ip" -> "Teléfono IP";
             default -> Character.toUpperCase(tipo.charAt(0)) + tipo.substring(1);
         };
+    }
+
+    private boolean usaFichas() {
+        return stockUnidadesService != null && stockUnidadesService.usaFichas();
+    }
+
+    /** Nombre del enum Ubicacion si el área existe en él; si no, null (no se escribe en computadoras). */
+    static String areaEnumValida(String area) {
+        if (area == null || area.isBlank()) {
+            return null;
+        }
+        try {
+            return com.bacarsa.inventario.models.Ubicacion.valueOf(area.trim().toUpperCase(java.util.Locale.ROOT)).name();
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
     }
 
     private StockFicha buscarFichaStock(String codigo) {

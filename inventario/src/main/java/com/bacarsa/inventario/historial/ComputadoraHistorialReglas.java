@@ -183,9 +183,8 @@ public final class ComputadoraHistorialReglas {
         Map<String, Object> agenteUpdates = new LinkedHashMap<>();
         aplicarAgente(agenteUpdates, agente, false);
         quitarIguales(docExistente, agenteUpdates);
-        if (Boolean.TRUE.equals(docExistente.get("en_deposito"))) {
-            agenteUpdates.put("en_deposito", false);
-        }
+        // El reporte del agente no cambia el estado de stock: una PC prendida en depósito
+        // (formateo, preparación) sigue en depósito hasta que Stock la asigne.
         if (!Boolean.TRUE.equals(docExistente.get("tiene_agente"))) {
             agenteUpdates.put("tiene_agente", true);
         }
