@@ -134,6 +134,41 @@ class StockUnidadesServiceTest {
     }
 
     @Test
+    void elBackfillDePcEscribeEnComputadorasYNoCreaFantasmaEnPerifericos() throws Exception {
+        com.bacarsa.inventario.models.Computadora pc = new com.bacarsa.inventario.models.Computadora();
+        pc.setUuid("uuid-pc-1");
+        com.bacarsa.inventario.models.TipoEquipo tipo = new com.bacarsa.inventario.models.TipoEquipo();
+        tipo.setTipo("desktop");
+        pc.setTipoEquipo(tipo);
+        pc.setEstadoActual(crearEstado("Sin Asignar"));
+        when(computadoraRepository.findAll()).thenReturn(List.of(pc));
+
+        service.backfill();
+
+        verify(computadoraRepository, times(1)).mergeUpdates(
+                org.mockito.ArgumentMatchers.eq("uuid-pc-1"),
+                org.mockito.ArgumentMatchers.argThat(m -> m.size() == 1
+                        && String.valueOf(m.get("codigo_interno")).startsWith("PC-")));
+        verify(perifericoManualRepository, never()).mergeCodigoInterno(anyString(), anyString());
+    }
+
+    @Test
+    void listarFantasmasCodigo_devuelveSoloPerifericosConIdDeComputadora() throws Exception {
+        com.bacarsa.inventario.models.Computadora pc = new com.bacarsa.inventario.models.Computadora();
+        pc.setUuid("uuid-pc-1");
+        when(computadoraRepository.findAll()).thenReturn(List.of(pc));
+        when(perifericoManualRepository.findAll()).thenReturn(List.of(
+                item("uuid-pc-1", "PC-70", null),
+                item("p-real", "TEC-1", "teclado")));
+
+        var fantasmas = service.listarFantasmasCodigo();
+
+        assertEquals(1, fantasmas.size());
+        assertEquals("uuid-pc-1", fantasmas.get(0).get("id"));
+        assertEquals("PC-70", fantasmas.get(0).get("codigo_interno"));
+    }
+
+    @Test
     void siFallaLecturaRetornaVacio() throws Exception {
         when(perifericoManualRepository.findAll()).thenThrow(new ExecutionException("caida", null));
 

@@ -90,9 +90,35 @@ public class StockUnidadesService {
         log.info("Stock: backfill escritos={}", resultado.escritos());
     }
 
+    /**
+     * Docs de perifericos_manuales cuyo id coincide con el uuid de una computadora:
+     * fantasmas creados por el backfill viejo, que escribía el código de PCs en perifericos_manuales.
+     * Solo lectura.
+     */
+    public List<java.util.Map<String, Object>> listarFantasmasCodigo() throws ExecutionException, InterruptedException {
+        java.util.Set<String> uuids = new java.util.HashSet<>();
+        for (Computadora pc : computadoraRepository.findAll()) {
+            if (pc != null && pc.getUuid() != null) {
+                uuids.add(pc.getUuid());
+            }
+        }
+        List<java.util.Map<String, Object>> salida = new ArrayList<>();
+        for (PerifericoManual p : perifericoManualRepository.findAll()) {
+            if (p != null && p.getId() != null && uuids.contains(p.getId())) {
+                java.util.Map<String, Object> fila = new java.util.LinkedHashMap<>();
+                fila.put("id", p.getId());
+                fila.put("codigo_interno", p.getCodigoInterno());
+                salida.add(fila);
+            }
+        }
+        return salida;
+    }
+
     private void escribir(String coleccion, String id, String codigo) throws Exception {
         if (ColeccionesStock.CELULARES.equals(coleccion)) {
             celularRepository.mergeCodigoInterno(id, codigo);
+        } else if (ColeccionesStock.COMPUTADORAS.equals(coleccion)) {
+            computadoraRepository.mergeUpdates(id, java.util.Map.of("codigo_interno", codigo));
         } else {
             perifericoManualRepository.mergeCodigoInterno(id, codigo);
         }
