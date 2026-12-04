@@ -402,6 +402,7 @@ public class StockAsignacionesService {
             try {
                 List<StockFicha> fichas = stockFichaRepository.findAll();
                 if (fichas != null && !fichas.isEmpty()) {
+                    Set<String> codigosAsignadosDesdeStock = codigosConAsignacionActivaEnStock();
                     List<MovimientoStockDTO> asignadas = new ArrayList<>();
                     for (StockFicha f : fichas) {
                         if (f != null && "ASIGNADA".equalsIgnoreCase(f.getEstado())) {
@@ -425,6 +426,9 @@ public class StockAsignacionesService {
                                     .motivo(f.getComentarios() != null && !f.getComentarios().isBlank() ? f.getComentarios() : "Asignación")
                                     .actorUid("SISTEMA")
                                     .descripcionCompleta(f.getDescripcion() != null ? f.getDescripcion() : "")
+                                    .origen(f.getCodigoInterno() != null
+                                            && codigosAsignadosDesdeStock.contains(f.getCodigoInterno().trim().toLowerCase())
+                                            ? ORIGEN_STOCK : ORIGEN_PREVIA)
                                     .build());
                         }
                     }
@@ -1179,6 +1183,32 @@ public class StockAsignacionesService {
             log.error("Stock Asignaciones: error al listar movimientos para codigo={}", codigo, ex);
             return List.of();
         }
+    }
+
+    static final String ORIGEN_STOCK = "STOCK";
+    static final String ORIGEN_PREVIA = "PREVIA";
+
+    /** Códigos (en minúscula) de fichas con un movimiento de asignación activo registrado en Stock. */
+    private Set<String> codigosConAsignacionActivaEnStock() {
+        Set<String> codigos = new HashSet<>();
+        try {
+            List<MovimientoStock> movimientos = movimientoStockRepository.findAll();
+            if (movimientos == null) {
+                return codigos;
+            }
+            for (MovimientoStock m : movimientos) {
+                if (m == null || !esMovimientoAsignacionActiva(m)) {
+                    continue;
+                }
+                String cod = m.getFichaCodigo() != null && !m.getFichaCodigo().isBlank() ? m.getFichaCodigo() : m.getCodigo();
+                if (cod != null && !cod.isBlank()) {
+                    codigos.add(cod.trim().toLowerCase());
+                }
+            }
+        } catch (Exception ex) {
+            log.error("Stock Asignaciones: error al leer movimientos_stock para el origen", ex);
+        }
+        return codigos;
     }
 
     private static boolean esMovimientoAsignacionActiva(MovimientoStock m) {

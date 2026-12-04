@@ -71,3 +71,18 @@ export function formatearNombreEquipo(item) {
   }
   return desc || mm || item.tipo || '—';
 }
+
+/**
+ * Origen de una asignación (campo `origen` del backend): STOCK si se asignó desde Stock,
+ * PREVIA si la unidad ya venía asignada (PCs de Computadoras o carga inicial) sin movimiento en Stock.
+ * Sin dato se considera STOCK.
+ */
+export const ORIGEN_ASIGNACION = { STOCK: 'stock', PREVIA: 'previa', TODAS: 'todas' };
+
+export function origenAsignacion(m) {
+  return (m?.origen || '').toUpperCase() === 'PREVIA' ? ORIGEN_ASIGNACION.PREVIA : ORIGEN_ASIGNACION.STOCK;
+}
+
+export function coincideOrigenAsignacion(m, filtro) {
+  return filtro === ORIGEN_ASIGNACION.TODAS || origenAsignacion(m) === filtro;
+}
