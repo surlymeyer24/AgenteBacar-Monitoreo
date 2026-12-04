@@ -84,6 +84,7 @@ class StockFichaDirectaServiceTest {
                 .build();
 
         when(stockFichaRepository.findAll()).thenReturn(List.of(f1));
+        unidadesService.setFuente(FuenteStock.fichas());
 
         List<UnidadStockDTO> resultado = unidadesService.listar();
 

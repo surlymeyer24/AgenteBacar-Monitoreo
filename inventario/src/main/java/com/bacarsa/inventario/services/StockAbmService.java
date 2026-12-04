@@ -8,8 +8,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,8 +37,6 @@ public class StockAbmService {
     private static final Logger log = LoggerFactory.getLogger(StockAbmService.class);
     private static final DateTimeFormatter FORMATO_FECHA_HORA = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
-    private static final Pattern PATRON_CODIGO = Pattern.compile(
-            "^(PC|NB|MON|TEC|MOU|IMP|WEB|PAR|MIC|CEL|CAM|TV|RTR|SW|AP|TEL|OTR)-(\\d+)$");
 
     private final StockUnidadesService stockUnidadesService;
     private final PerifericoManualRepository perifericoManualRepository;
@@ -143,11 +139,9 @@ public class StockAbmService {
             perifericoManualRepository.actualizar(id, campos);
         }
 
-        // stock_fichas solo si ya está en uso. Vacía = listado legacy; crear la primera
-        // ficha haría que Depósito muestre solo esa unidad (mismo freno que a072fd3).
+        // stock_fichas solo con app.stock.fuente=fichas (antes: "si la colección no está vacía").
         if (stockFichaRepository != null) {
-            List<StockFicha> existentes = stockFichaRepository.findAll();
-            if (existentes != null && !existentes.isEmpty()) {
+            if (usaFichas()) {
                 String tipoNorm = dto.getTipo().trim().toUpperCase(Locale.ROOT);
                 String desc = !descSpec.isBlank()
                         ? descSpec
@@ -160,17 +154,17 @@ public class StockAbmService {
                         .marca(marca)
                         .modelo(modelo)
                         .serieOImei(serie)
-                        .estado("EN_DEPOSITO")
+                        .estado(NormalizadorValoresStock.ESTADO_EN_DEPOSITO)
                         .responsableId(null)
                         .responsableNombre(null)
                         .area(null)
-                        .ubicacion(dto.getUbicacion() != null && !dto.getUbicacion().isBlank() ? dto.getUbicacion().trim() : "Depósito Sistemas")
-                        .condicion(dto.getCondicion() != null && !dto.getCondicion().isBlank() ? dto.getCondicion().trim() : "USADA")
+                        .ubicacion(NormalizadorValoresStock.ubicacionFicha(dto.getUbicacion()))
+                        .condicion(NormalizadorValoresStock.condicionFicha(dto.getCondicion()))
                         .refOrigen("perifericos_manuales/" + id)
                         .cantidad(dto.getCantidad() != null && dto.getCantidad() > 0 ? dto.getCantidad() : 1)
                         .createdAt(now)
                         .updatedAt(now)
-                        .notas(dto.getComentarios() != null ? dto.getComentarios().trim() : "")
+                        .comentarios(dto.getComentarios() != null ? dto.getComentarios().trim() : "")
                         .build();
                 stockFichaRepository.save(ficha);
             }
@@ -238,18 +232,18 @@ public class StockAbmService {
 
         // 1. Actualizar fuente de verdad: stock_fichas
         if (stockFichaRepository != null) {
-            StockFicha fichaStock = stockFichaRepository.findById(codigo);
+            StockFicha fichaStock = fichaRequerida(codigo);
             if (fichaStock != null) {
                 if (dto.getMarca() != null) fichaStock.setMarca(dto.getMarca().trim());
                 if (dto.getModelo() != null) fichaStock.setModelo(dto.getModelo().trim());
                 if (dto.getSerieOImei() != null) fichaStock.setSerieOImei(dto.getSerieOImei().trim());
-                if (dto.getCondicion() != null) fichaStock.setCondicion(dto.getCondicion().trim());
-                if (dto.getUbicacion() != null) {
-                    fichaStock.setUbicacion(NormalizadorValoresStock.ubicacionCodigo(dto.getUbicacion()));
+                if (dto.getCondicion() != null) fichaStock.setCondicion(NormalizadorValoresStock.condicionFicha(dto.getCondicion()));
+                if (dto.getUbicacion() != null && !NormalizadorValoresStock.ESTADO_ASIGNADA.equals(fichaStock.getEstado())) {
+                    fichaStock.setUbicacion(NormalizadorValoresStock.ubicacionFicha(dto.getUbicacion()));
                 }
                 // aDto expone notas como comentarios; no pisar con dto.notas vacío/ausente
                 if (dto.getComentarios() != null) {
-                    fichaStock.setNotas(dto.getComentarios().trim());
+                    fichaStock.setComentarios(dto.getComentarios().trim());
                 }
                 if (dto.getCantidad() != null && dto.getCantidad() > 0) fichaStock.setCantidad(dto.getCantidad());
                 if (!descSpec.isBlank()) {
@@ -340,10 +334,10 @@ public class StockAbmService {
 
         // 1. Actualizar fuente de verdad: stock_fichas
         if (stockFichaRepository != null) {
-            StockFicha fichaStock = stockFichaRepository.findById(codigo);
+            StockFicha fichaStock = fichaRequerida(codigo);
             if (fichaStock != null) {
-                fichaStock.setEstado("BAJA");
-                fichaStock.setNotas((fichaStock.getNotas() != null ? fichaStock.getNotas() + " | " : "") + "Baja: " + motivo);
+                fichaStock.setEstado(NormalizadorValoresStock.ESTADO_BAJA);
+                fichaStock.setComentarios((fichaStock.getComentarios() != null ? fichaStock.getComentarios() + " | " : "") + "Baja: " + motivo);
                 fichaStock.setUpdatedAt(Timestamp.now());
                 stockFichaRepository.save(fichaStock);
             }
@@ -417,9 +411,14 @@ public class StockAbmService {
 
         // 1. Actualizar fuente de verdad: stock_fichas
         if (stockFichaRepository != null) {
-            StockFicha fichaStock = stockFichaRepository.findById(codigo);
+            StockFicha fichaStock = fichaRequerida(codigo);
             if (fichaStock != null) {
-                fichaStock.setEstado("EN_DEPOSITO");
+                fichaStock.setEstado(NormalizadorValoresStock.ESTADO_EN_DEPOSITO);
+                fichaStock.setUbicacion(NormalizadorValoresStock.UBICACION_DEPOSITO);
+                fichaStock.setAsignacionTipo(null);
+                fichaStock.setResponsableId(null);
+                fichaStock.setResponsableNombre(null);
+                fichaStock.setArea(null);
                 fichaStock.setUpdatedAt(Timestamp.now());
                 stockFichaRepository.save(fichaStock);
             }
@@ -453,7 +452,7 @@ public class StockAbmService {
 
             if (ColeccionesStock.COMPUTADORAS.equals(coleccion) && computadoraRepository != null) {
                 updates.put("estadoActual", mapaEstado("Sin Asignar", "COMPUTADORA", "Reactivada desde baja"));
-                updates.put("enDeposito", true);
+                updates.put("en_deposito", true);
                 computadoraRepository.mergeUpdates(id, updates);
             } else if (ColeccionesStock.CELULARES.equals(coleccion) && celularRepository != null) {
                 updates.put("estado", EstadoCelular.en_stock.name());
@@ -487,48 +486,8 @@ public class StockAbmService {
     }
 
     public String siguienteCodigo(String prefijo) {
-        int max = 0;
-        if (stockFichaRepository != null) {
-            try {
-                for (StockFicha ficha : stockFichaRepository.findAll()) {
-                    String cod = ficha.getCodigoInterno();
-                    if (cod != null && !cod.isBlank()) {
-                        Matcher matcher = PATRON_CODIGO.matcher(cod.trim());
-                        if (matcher.matches() && matcher.group(1).equals(prefijo)) {
-                            try {
-                                int num = Integer.parseInt(matcher.group(2));
-                                if (num > max) {
-                                    max = num;
-                                }
-                            } catch (NumberFormatException ignored) {
-                            }
-                        }
-                    }
-                }
-                if (max > 0) {
-                    return prefijo + "-" + (max + 1);
-                }
-            } catch (Exception ex) {
-                log.error("Stock ABM: error al calcular siguiente código desde stock_fichas", ex);
-            }
-        }
-
-        for (FichaLectura ficha : stockUnidadesService.leerFichas()) {
-            String cod = ficha.getCodigoInterno();
-            if (cod != null && !cod.isBlank()) {
-                Matcher matcher = PATRON_CODIGO.matcher(cod.trim());
-                if (matcher.matches() && matcher.group(1).equals(prefijo)) {
-                    try {
-                        int num = Integer.parseInt(matcher.group(2));
-                        if (num > max) {
-                            max = num;
-                        }
-                    } catch (NumberFormatException ignored) {
-                    }
-                }
-            }
-        }
-        return prefijo + "-" + (max + 1);
+        return new CodigoStockService(stockFichaRepository, stockUnidadesService, computadoraRepository)
+                .siguiente(prefijo);
     }
 
     public static String prefijoParaTipo(String tipoRaw) {
@@ -604,13 +563,65 @@ public class StockAbmService {
 
     private FichaLectura buscarFicha(String codigo) {
         String codigoLimpio = codigo.trim();
-        for (FichaLectura ficha : stockUnidadesService.leerFichas()) {
+        List<FichaLectura> lecturas = stockUnidadesService.leerFichas();
+        // Con fuente=fichas manda el ref_origen de la ficha: un periférico absorbido puede conservar
+        // el mismo codigo_interno que la PC a la que se vinculó.
+        String refFicha = usaFichas() ? refOrigenDe(codigoLimpio) : null;
+        if (refFicha != null) {
+            for (FichaLectura ficha : lecturas) {
+                if (refFicha.equals(ficha.getColeccion() + "/" + ficha.getId())) {
+                    return ficha;
+                }
+            }
+        }
+        for (FichaLectura ficha : lecturas) {
             if (codigoLimpio.equalsIgnoreCase(ficha.getCodigoInterno())
                     || codigoLimpio.equalsIgnoreCase(ficha.getId())) {
                 return ficha;
             }
         }
+        // Fichas con código generado en la migración: el origen no tiene ese código; se ubica por ref_origen.
+        String ref = refOrigenDe(codigoLimpio);
+        if (ref != null) {
+            for (FichaLectura ficha : lecturas) {
+                if (ref.equals(ficha.getColeccion() + "/" + ficha.getId())) {
+                    return ficha;
+                }
+            }
+        }
         throw new IllegalArgumentException("Unidad de stock no encontrada con código: " + codigo);
+    }
+
+    private String refOrigenDe(String codigo) {
+        if (stockFichaRepository == null) {
+            return null;
+        }
+        try {
+            StockFicha f = stockFichaRepository.findById(codigo);
+            return f != null ? f.getRefOrigen() : null;
+        } catch (Exception ex) {
+            if (ex instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            return null;
+        }
+    }
+
+    private boolean usaFichas() {
+        return stockUnidadesService != null && stockUnidadesService.usaFichas();
+    }
+
+    /**
+     * Ficha del código. Con fuente=fichas la ficha es obligatoria (409 si falta):
+     * no se sigue escribiendo solo en las colecciones legacy en silencio.
+     */
+    private StockFicha fichaRequerida(String codigo) throws Exception {
+        StockFicha f = stockFichaRepository.findById(codigo);
+        if (f == null && usaFichas()) {
+            throw new com.bacarsa.inventario.exception.ApiConflictException(
+                    "La unidad " + codigo + " no tiene ficha en stock_fichas");
+        }
+        return f;
     }
 
     private static Map<String, Object> mapaEstado(String nombre, String ambito, String descripcion) {

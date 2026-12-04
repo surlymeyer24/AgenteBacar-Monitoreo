@@ -50,22 +50,22 @@ public class StockUnidadesService {
         this.stockFichaRepository = stockFichaRepository;
     }
 
+    private FuenteStock fuente = FuenteStock.legacy();
+
+    @Autowired(required = false)
+    public void setFuente(FuenteStock fuente) {
+        if (fuente != null) {
+            this.fuente = fuente;
+        }
+    }
+
+    public boolean usaFichas() {
+        return fuente.usaFichas() && stockFichaRepository != null;
+    }
+
     public List<UnidadStockDTO> listar() {
-        if (stockFichaRepository != null) {
-            try {
-                List<StockFicha> fichas = stockFichaRepository.findAll();
-                if (fichas != null && !fichas.isEmpty()) {
-                    List<UnidadStockDTO> dtos = new ArrayList<>();
-                    for (StockFicha ficha : fichas) {
-                        if (ficha != null && !"REEMPLAZADA".equalsIgnoreCase(ficha.getEstado())) {
-                            dtos.add(aDto(ficha));
-                        }
-                    }
-                    return dtos;
-                }
-            } catch (Exception ex) {
-                log.error("Stock: error al leer de stock_fichas, recurriendo a proyección legacy", ex);
-            }
+        if (usaFichas()) {
+            return listarDesdeFichas();
         }
 
         List<UnidadStockDTO> salida = new ArrayList<>();
@@ -79,6 +79,39 @@ public class StockUnidadesService {
         return salida;
     }
 
+    /** Fuente = fichas: solo stock_fichas, cruzada en memoria con computadoras por computadora_ref. */
+    private List<UnidadStockDTO> listarDesdeFichas() {
+        List<StockFicha> fichas;
+        try {
+            fichas = stockFichaRepository.findAll();
+        } catch (Exception ex) {
+            if (ex instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            throw new IllegalStateException("Stock: no se pudo leer stock_fichas", ex);
+        }
+        java.util.Map<String, Computadora> pcs = new java.util.HashMap<>();
+        for (Computadora pc : leer(ColeccionesStock.COMPUTADORAS, computadoraRepository::findAll)) {
+            if (pc != null && pc.getUuid() != null) {
+                pcs.put(pc.getUuid(), pc);
+            }
+        }
+        List<UnidadStockDTO> dtos = new ArrayList<>();
+        for (StockFicha ficha : fichas == null ? List.<StockFicha>of() : fichas) {
+            if (ficha == null || NormalizadorValoresStock.ESTADO_REEMPLAZADA.equalsIgnoreCase(ficha.getEstado())) {
+                continue;
+            }
+            UnidadStockDTO dto = aDto(ficha);
+            Computadora pc = ficha.getComputadoraRef() != null ? pcs.get(ficha.getComputadoraRef()) : null;
+            if (pc != null) {
+                dto.setHostname(pc.getHostname());
+                dto.setTieneAgente(pc.reportoAgente());
+            }
+            dtos.add(dto);
+        }
+        return dtos;
+    }
+
     public void backfill() {
         CodigoInternoBackfill.Resultado resultado = CodigoInternoBackfill.ejecutar(leerFichas(), this::escribir);
         for (String omitido : resultado.omitidos()) {
@@ -90,9 +123,35 @@ public class StockUnidadesService {
         log.info("Stock: backfill escritos={}", resultado.escritos());
     }
 
+    /**
+     * Docs de perifericos_manuales cuyo id coincide con el uuid de una computadora:
+     * fantasmas creados por el backfill viejo, que escribía el código de PCs en perifericos_manuales.
+     * Solo lectura.
+     */
+    public List<java.util.Map<String, Object>> listarFantasmasCodigo() throws ExecutionException, InterruptedException {
+        java.util.Set<String> uuids = new java.util.HashSet<>();
+        for (Computadora pc : computadoraRepository.findAll()) {
+            if (pc != null && pc.getUuid() != null) {
+                uuids.add(pc.getUuid());
+            }
+        }
+        List<java.util.Map<String, Object>> salida = new ArrayList<>();
+        for (PerifericoManual p : perifericoManualRepository.findAll()) {
+            if (p != null && p.getId() != null && uuids.contains(p.getId())) {
+                java.util.Map<String, Object> fila = new java.util.LinkedHashMap<>();
+                fila.put("id", p.getId());
+                fila.put("codigo_interno", p.getCodigoInterno());
+                salida.add(fila);
+            }
+        }
+        return salida;
+    }
+
     private void escribir(String coleccion, String id, String codigo) throws Exception {
         if (ColeccionesStock.CELULARES.equals(coleccion)) {
             celularRepository.mergeCodigoInterno(id, codigo);
+        } else if (ColeccionesStock.COMPUTADORAS.equals(coleccion)) {
+            computadoraRepository.mergeUpdates(id, java.util.Map.of("codigo_interno", codigo));
         } else {
             perifericoManualRepository.mergeCodigoInterno(id, codigo);
         }
@@ -104,7 +163,7 @@ public class StockUnidadesService {
         }
         String codigoLimpio = codigo.trim();
 
-        if (stockFichaRepository != null) {
+        if (usaFichas()) {
             try {
                 StockFicha ficha = stockFichaRepository.findById(codigoLimpio);
                 if (ficha != null) {
@@ -174,8 +233,12 @@ public class StockUnidadesService {
                 ficha.getUbicacion() != null ? ficha.getUbicacion() : ""));
         dto.setCantidad(ficha.getCantidad() != null ? ficha.getCantidad() : 1);
         dto.setLoteOrigen(ficha.getLoteOrigen());
-        dto.setComentarios(ficha.getNotas() != null ? ficha.getNotas() : "");
+        dto.setComentarios(ficha.getComentarios() != null ? ficha.getComentarios() : "");
         dto.setDescripcionCompleta(ficha.getDescripcion() != null ? ficha.getDescripcion() : "");
+        dto.setComputadoraRef(ficha.getComputadoraRef());
+        dto.setAsignacionTipo(ficha.getAsignacionTipo());
+        dto.setResponsableNombre(ficha.getResponsableNombre());
+        dto.setArea(ficha.getArea());
         return dto;
     }
 

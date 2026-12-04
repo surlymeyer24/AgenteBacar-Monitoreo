@@ -227,6 +227,70 @@ class StockAsignacionesServiceTest {
     }
 
     @Test
+    void asignarPcAAreaFueraDelEnum_noEscribeUbicacionEnComputadoras() throws Exception {
+        FichaLectura ficha = FichaLectura.de(
+                ColeccionesStock.COMPUTADORAS, "uuid-pc-2", "PC-11", "PC", null, "desktop",
+                "Dell", "OptiPlex", "SN-2", "Usado", "SIN_ASIGNAR", "2026-09-01", "deposito");
+        when(stockUnidadesService.leerFichas()).thenReturn(List.of(ficha));
+
+        AsignarUnidadStockDTO dto = AsignarUnidadStockDTO.builder()
+                .asignacionTipo("AREA")
+                .area("MEZON_TRANSPORTISTA")
+                .motivo("Mezón")
+                .build();
+
+        service.asignar("PC-11", dto, "usr-soporte");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<java.util.function.BiFunction<Map<String, Object>, com.google.cloud.Timestamp,
+                com.bacarsa.inventario.historial.EscrituraHistorial>> planCaptor =
+                ArgumentCaptor.forClass(java.util.function.BiFunction.class);
+        verify(computadoraRepository).aplicarHistorial(eq("uuid-pc-2"), planCaptor.capture());
+        Map<String, Object> doc = new HashMap<>();
+        doc.put("estadoActual", Map.of("nombre", "Sin Asignar"));
+        doc.put("en_deposito", true);
+        doc.put("historial", new ArrayList<>());
+        Map<String, Object> campos = planCaptor.getValue()
+                .apply(doc, com.google.cloud.Timestamp.ofTimeSecondsAndNanos(1_700_000_000L, 0)).campos();
+        org.junit.jupiter.api.Assertions.assertFalse(campos.containsKey("ubicacion"),
+                "MEZON_TRANSPORTISTA no existe en el enum Ubicacion: no debe escribirse");
+        assertEquals("AREA", campos.get("asignacion_tipo"));
+    }
+
+    @Test
+    void devolverPc_noEscribeDepositoEnElEnumYMarcaEnDeposito() throws Exception {
+        FichaLectura ficha = FichaLectura.de(
+                ColeccionesStock.COMPUTADORAS, "uuid-pc-3", "PC-12", "PC", null, "desktop",
+                "Dell", "OptiPlex", "SN-3", "Usado", "ASIGNADA", "2026-09-01", "MONITOREO");
+        when(stockUnidadesService.leerFichas()).thenReturn(List.of(ficha));
+        when(movimientoStockRepository.findAll()).thenReturn(List.of());
+
+        service.devolver("PC-12", DevolverUnidadStockDTO.builder().motivo("Vuelve").build(), "usr-soporte");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> cap = ArgumentCaptor.forClass(Map.class);
+        verify(computadoraRepository).mergeUpdates(eq("uuid-pc-3"), cap.capture());
+        Map<String, Object> u = cap.getValue();
+        assertTrue(u.containsKey("ubicacion"));
+        assertNull(u.get("ubicacion"));
+        assertEquals(Boolean.TRUE, u.get("en_deposito"));
+        assertNull(u.get("asignacion_tipo"));
+        assertEquals("deposito", u.get("ubicacion_stock"));
+    }
+
+    @Test
+    void conFuenteFichasYSinFicha_asignarYDevolverDan409() {
+        when(stockUnidadesService.usaFichas()).thenReturn(true);
+        AsignarUnidadStockDTO dto = AsignarUnidadStockDTO.builder()
+                .asignacionTipo("PERSONA").responsable("Ana").build();
+
+        org.junit.jupiter.api.Assertions.assertThrows(com.bacarsa.inventario.exception.ApiConflictException.class,
+                () -> service.asignar("TEC-404", dto, "usr"));
+        org.junit.jupiter.api.Assertions.assertThrows(com.bacarsa.inventario.exception.ApiConflictException.class,
+                () -> service.devolver("TEC-404", DevolverUnidadStockDTO.builder().build(), "usr"));
+    }
+
+    @Test
     void devolverNotebook_cierraMovimientoYDevuelveADisponible() throws Exception {
         FichaLectura ficha = FichaLectura.de(
                 ColeccionesStock.PERIFERICOS_MANUALES,
@@ -269,7 +333,7 @@ class StockAsignacionesServiceTest {
         verify(perifericoManualRepository).actualizar(eq("p-nb-1"), updatesCaptor.capture());
         Map<String, Object> updates = updatesCaptor.getValue();
         assertEquals(null, updates.get("responsable"));
-        assertEquals("DEPOSITO", updates.get("ubicacion"));
+        assertEquals("deposito", updates.get("ubicacion"));
         assertNotNull(updates.get("estadoActual"));
 
         // Verifica que el movimiento activo se haya cerrado con estado Finalizada

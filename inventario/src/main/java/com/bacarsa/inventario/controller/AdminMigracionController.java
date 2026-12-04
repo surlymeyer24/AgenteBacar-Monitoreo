@@ -127,14 +127,15 @@ public class AdminMigracionController {
 
     @PostMapping("/stock-fichas")
     public ResponseEntity<?> migrarStockFichas(
-            @org.springframework.web.bind.annotation.RequestParam(name = "sobrescribir", defaultValue = "false") boolean sobrescribir)
+            @org.springframework.web.bind.annotation.RequestParam(name = "sobrescribir", defaultValue = "false") boolean sobrescribir,
+            @org.springframework.web.bind.annotation.RequestParam(name = "dryRun", defaultValue = "true") boolean dryRun)
             throws ExecutionException, InterruptedException {
         if (!stockFichasEnabled) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
                     "error",
                     "Migración deshabilitada. Definí app.migration.stock-fichas.enabled=true y reiniciá el servidor."));
         }
-        MigracionStockFichasResultDTO r = migracionStockFichasService.migrar(sobrescribir);
+        MigracionStockFichasResultDTO r = migracionStockFichasService.migrar(sobrescribir, dryRun);
         return ResponseEntity.ok(r);
     }
 

@@ -7,7 +7,9 @@ import com.google.cloud.firestore.annotation.PropertyName;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
+import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 /**
  * Entidad central y única fuente de verdad para el stock (colección 'stock_fichas').
@@ -20,7 +22,8 @@ import lombok.NoArgsConstructor;
 public class StockFicha {
 
     @DocumentId
-    @PropertyName("codigo_interno")
+    @Getter(onMethod_ = @PropertyName("codigo_interno"))
+    @Setter(onMethod_ = @PropertyName("codigo_interno"))
     private String codigoInterno;
 
     private String tipo;
@@ -31,19 +34,23 @@ public class StockFicha {
 
     private String modelo;
 
-    @PropertyName("serie_o_imei")
+    @Getter(onMethod_ = @PropertyName("serie_o_imei"))
+    @Setter(onMethod_ = @PropertyName("serie_o_imei"))
     private String serieOImei;
 
     private String estado; // EN_DEPOSITO, ASIGNADA, EN_MANTENIMIENTO, BAJA, REEMPLAZADA
 
     /** Código de la ficha que reemplaza a esta (fichas viejas de PC identificadas por hostname). */
-    @PropertyName("reemplazada_por")
+    @Getter(onMethod_ = @PropertyName("reemplazada_por"))
+    @Setter(onMethod_ = @PropertyName("reemplazada_por"))
     private String reemplazadaPor;
 
-    @PropertyName("responsable_id")
+    @Getter(onMethod_ = @PropertyName("responsable_id"))
+    @Setter(onMethod_ = @PropertyName("responsable_id"))
     private String responsableId;
 
-    @PropertyName("responsable_nombre")
+    @Getter(onMethod_ = @PropertyName("responsable_nombre"))
+    @Setter(onMethod_ = @PropertyName("responsable_nombre"))
     private String responsableNombre;
 
     private String area;
@@ -52,21 +59,35 @@ public class StockFicha {
 
     private String condicion; // NUEVA, USADA, REPARADA
 
-    @PropertyName("ref_origen")
+    @Getter(onMethod_ = @PropertyName("ref_origen"))
+    @Setter(onMethod_ = @PropertyName("ref_origen"))
     private String refOrigen; // ej: "perifericos_manuales/xxx", "computadoras/uuid"
+
+    /** uuid del documento en 'computadoras' (solo PC/notebook). Vínculo explícito ficha ↔ PC. */
+    @Getter(onMethod_ = @PropertyName("computadora_ref"))
+    @Setter(onMethod_ = @PropertyName("computadora_ref"))
+    private String computadoraRef;
+
+    /** PERSONA | AREA cuando estado = ASIGNADA; null en depósito. */
+    @Getter(onMethod_ = @PropertyName("asignacion_tipo"))
+    @Setter(onMethod_ = @PropertyName("asignacion_tipo"))
+    private String asignacionTipo;
 
     /** Unidades que representa la ficha. 1 = unidad individual, > 1 = lote. */
     private Integer cantidad;
 
     /** Código del lote del que se descontó esta ficha (solo fichas hijas de una asignación parcial). */
-    @PropertyName("lote_origen")
+    @Getter(onMethod_ = @PropertyName("lote_origen"))
+    @Setter(onMethod_ = @PropertyName("lote_origen"))
     private String loteOrigen;
 
-    @PropertyName("created_at")
+    @Getter(onMethod_ = @PropertyName("created_at"))
+    @Setter(onMethod_ = @PropertyName("created_at"))
     private Timestamp createdAt;
 
-    @PropertyName("updated_at")
+    @Getter(onMethod_ = @PropertyName("updated_at"))
+    @Setter(onMethod_ = @PropertyName("updated_at"))
     private Timestamp updatedAt;
 
-    private String notas;
+    private String comentarios;
 }

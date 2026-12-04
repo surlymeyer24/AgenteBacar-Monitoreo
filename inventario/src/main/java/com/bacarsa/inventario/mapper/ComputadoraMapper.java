@@ -119,9 +119,7 @@ public class ComputadoraMapper {
         dto.setUbicacionStock(computadora.getUbicacionStock() != null && !computadora.getUbicacionStock().isBlank()
                 ? computadora.getUbicacionStock()
                 : extraerUbicacionStockVigente(computadora));
-        dto.setTieneAgente(Boolean.TRUE.equals(computadora.getTieneAgente())
-                || computadora.getPrimerReporteAgenteAt() != null
-                || computadora.getUltimaSincronizacion() != null);
+        dto.setTieneAgente(computadora.reportoAgente());
 
         String respInv = computadora.getResponsableInventario();
         String ubi = dto.getUbicacion();

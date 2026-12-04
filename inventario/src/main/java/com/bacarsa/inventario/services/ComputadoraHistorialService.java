@@ -42,6 +42,14 @@ public class ComputadoraHistorialService {
         this.matchingIdentidadService = matchingIdentidadService;
     }
 
+    /** Opcional (setter) para no tocar los constructores usados en tests. */
+    private VinculacionStockService vinculacionStockService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setVinculacionStockService(VinculacionStockService vinculacionStockService) {
+        this.vinculacionStockService = vinculacionStockService;
+    }
+
     public void altaManual(String uuid, Map<String, Object> cuerpo, String motivo, String uid)
             throws ExecutionException, InterruptedException {
         ActorHistorial actor = actorDe(uid);
@@ -148,7 +156,20 @@ public class ComputadoraHistorialService {
         computadoraRepository.aplicarHistorial(targetUuid,
                 (doc, ahora) -> ComputadoraHistorialReglas.reporteAgente(doc, campos, ahora));
         log.info("reporte ALTA_NUEVA uuid={} fuente={}", targetUuid, resolucion.identidad().fuente());
-        return resultado("ALTA_NUEVA", targetUuid, resolucion, null, null);
+        String sugerenciaId = null;
+        if (vinculacionStockService != null) {
+            try {
+                // Si hay fichas PC/NB libres, queda una sugerencia "Sin vincular" (una por agente).
+                sugerenciaId = vinculacionStockService.sugerirSinVincular(targetUuid);
+            } catch (Exception ex) {
+                if (ex instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
+                }
+                // El reporte del agente no falla por la sugerencia.
+                log.warn("no se pudo crear sugerencia SIN_VINCULAR uuid={}: {}", targetUuid, ex.getMessage());
+            }
+        }
+        return resultado("ALTA_NUEVA", targetUuid, resolucion, sugerenciaId, null);
     }
 
     /**

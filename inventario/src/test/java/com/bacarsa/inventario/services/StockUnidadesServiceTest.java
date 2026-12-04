@@ -93,12 +93,13 @@ class StockUnidadesServiceTest {
                 .build();
 
         when(stockFichaRepository.findAll()).thenReturn(List.of(ficha));
+        service.setFuente(FuenteStock.fichas());
 
         var items = service.listar();
         assertEquals(1, items.size());
         assertEquals("PC-100", items.get(0).getCodigo());
         assertEquals("desktop", items.get(0).getTipo());
-        assertEquals("DEPOSITO CENTRAL", items.get(0).getUbicacion());
+        assertEquals("deposito", items.get(0).getUbicacion());
         assertEquals("Sin Asignar", items.get(0).getEstadoDeposito());
         assertEquals("Usado", items.get(0).getCondicion());
         assertEquals("Core i5 · 16 GB RAM · 512 GB SSD", items.get(0).getDescripcionCompleta());
@@ -114,6 +115,7 @@ class StockUnidadesServiceTest {
                 .ubicacion("DEPOSITO")
                 .build();
         when(stockFichaRepository.findAll()).thenReturn(List.of(ficha));
+        service.setFuente(FuenteStock.fichas());
 
         var dto = service.listar().get(0);
         assertEquals("Sin Asignar", dto.getEstadoDeposito());
@@ -131,6 +133,77 @@ class StockUnidadesServiceTest {
 
         verify(perifericoManualRepository, times(1)).mergeCodigoInterno("p-nueva", "TEC-8");
         verify(perifericoManualRepository, never()).mergeCodigoInterno("p-vieja", "TEC-7");
+    }
+
+    @Test
+    void elBackfillDePcEscribeEnComputadorasYNoCreaFantasmaEnPerifericos() throws Exception {
+        com.bacarsa.inventario.models.Computadora pc = new com.bacarsa.inventario.models.Computadora();
+        pc.setUuid("uuid-pc-1");
+        com.bacarsa.inventario.models.TipoEquipo tipo = new com.bacarsa.inventario.models.TipoEquipo();
+        tipo.setTipo("desktop");
+        pc.setTipoEquipo(tipo);
+        pc.setEstadoActual(crearEstado("Sin Asignar"));
+        when(computadoraRepository.findAll()).thenReturn(List.of(pc));
+
+        service.backfill();
+
+        verify(computadoraRepository, times(1)).mergeUpdates(
+                org.mockito.ArgumentMatchers.eq("uuid-pc-1"),
+                org.mockito.ArgumentMatchers.argThat(m -> m.size() == 1
+                        && String.valueOf(m.get("codigo_interno")).startsWith("PC-")));
+        verify(perifericoManualRepository, never()).mergeCodigoInterno(anyString(), anyString());
+    }
+
+    @Test
+    void listarFantasmasCodigo_devuelveSoloPerifericosConIdDeComputadora() throws Exception {
+        com.bacarsa.inventario.models.Computadora pc = new com.bacarsa.inventario.models.Computadora();
+        pc.setUuid("uuid-pc-1");
+        when(computadoraRepository.findAll()).thenReturn(List.of(pc));
+        when(perifericoManualRepository.findAll()).thenReturn(List.of(
+                item("uuid-pc-1", "PC-70", null),
+                item("p-real", "TEC-1", "teclado")));
+
+        var fantasmas = service.listarFantasmasCodigo();
+
+        assertEquals(1, fantasmas.size());
+        assertEquals("uuid-pc-1", fantasmas.get(0).get("id"));
+        assertEquals("PC-70", fantasmas.get(0).get("codigo_interno"));
+    }
+
+    @Test
+    void listar_conFuenteLegacy_noLeeStockFichasAunqueExistan() throws Exception {
+        when(perifericoManualRepository.findAll()).thenReturn(List.of(item("p-1", "TEC-1", "teclado")));
+
+        var items = service.listar();
+
+        assertEquals(1, items.size());
+        assertEquals("TEC-1", items.get(0).getCodigo());
+        verify(stockFichaRepository, never()).findAll();
+    }
+
+    @Test
+    void listar_conFuenteFichas_cruzaHostnameYAgenteDesdeComputadoras() throws Exception {
+        StockFicha ficha = StockFicha.builder()
+                .codigoInterno("PC-64").tipo("DESKTOP").estado("ASIGNADA")
+                .computadoraRef("uuid-64").asignacionTipo("PERSONA").responsableNombre("Juan")
+                .build();
+        StockFicha reemplazada = StockFicha.builder().codigoInterno("PC-9").estado("REEMPLAZADA").build();
+        com.bacarsa.inventario.models.Computadora pc = new com.bacarsa.inventario.models.Computadora();
+        pc.setUuid("uuid-64");
+        pc.setHostname("PC-SUPERV-SP1");
+        pc.setTieneAgente(true);
+        when(stockFichaRepository.findAll()).thenReturn(List.of(ficha, reemplazada));
+        when(computadoraRepository.findAll()).thenReturn(List.of(pc));
+        service.setFuente(FuenteStock.fichas());
+
+        var items = service.listar();
+
+        assertEquals(1, items.size());
+        assertEquals("PC-SUPERV-SP1", items.get(0).getHostname());
+        assertEquals(Boolean.TRUE, items.get(0).getTieneAgente());
+        assertEquals("uuid-64", items.get(0).getComputadoraRef());
+        assertEquals("PERSONA", items.get(0).getAsignacionTipo());
+        assertEquals("Asignada", items.get(0).getEstadoDeposito());
     }
 
     @Test

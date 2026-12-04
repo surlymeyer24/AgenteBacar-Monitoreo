@@ -243,7 +243,48 @@ public class ComputadoraService {
             cuerpo.put("comentarios", dto.getComentarios());
         }
         historialService.editarFicha(uuid, cuerpo, uid);
+        sincronizarFichaDatosStock(uuid, dto);
         return getByUuid(uuid);
+    }
+
+    /**
+     * Con fuente=fichas el depósito lee stock_fichas: lo editado en el modal de la PC
+     * (condición, ubicación de depósito, descripción, comentarios) se replica en su ficha activa.
+     */
+    private void sincronizarFichaDatosStock(String uuid, ComputadoraStockUpdateDTO dto) {
+        if (stockFichaRepository == null || !usaFichas()) {
+            return;
+        }
+        try {
+            Computadora pc = computadoraRepository.findByUuid(uuid);
+            StockFicha ficha = buscarFichaStockActiva(uuid, pc != null ? pc.getCodigoInterno() : null);
+            if (ficha == null) {
+                return;
+            }
+            if (dto.getCondicion() != null) {
+                ficha.setCondicion(dto.getCondicion().isBlank()
+                        ? null
+                        : NormalizadorValoresStock.condicionFicha(dto.getCondicion()));
+            }
+            if (dto.getUbicacionStock() != null
+                    && NormalizadorValoresStock.ESTADO_EN_DEPOSITO.equals(ficha.getEstado())) {
+                ficha.setUbicacion(NormalizadorValoresStock.ubicacionFicha(dto.getUbicacionStock()));
+            }
+            if (dto.getDescripcionStock() != null && !dto.getDescripcionStock().isBlank()) {
+                ficha.setDescripcion(dto.getDescripcionStock().trim());
+            }
+            if (dto.getComentarios() != null) {
+                ficha.setComentarios(dto.getComentarios());
+            }
+            ficha.setUpdatedAt(Timestamp.now());
+            stockFichaRepository.save(ficha);
+        } catch (Exception ex) {
+            if (ex instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            throw new IllegalStateException("No se pudo actualizar la ficha de stock de la PC " + uuid
+                    + ": " + ex.getMessage(), ex);
+        }
     }
 
     public ComputadoraDTO ingresarStock(String uuid, IngresarStockDTO dto, String uid)
@@ -606,47 +647,34 @@ public class ComputadoraService {
     }
 
     /**
-     * Código de stock para una PC que entra a depósito: el que ya tiene si es PC-N/NB-N;
-     * si no, el siguiente libre. Devuelve null si no hay stock_fichas (sin fuente para numerar).
+     * Código de stock para una PC que entra a depósito, en este orden:
+     * el que ya tiene; el de su ficha activa (computadora_ref / ref_origen), para que un reingreso
+     * no le cambie el código; si no, el siguiente libre. Null si no hay de dónde numerar.
      */
     String resolverCodigoStock(Computadora pc, String tipoEquipo) {
         String actual = pc.getCodigoInterno();
-        if (actual != null && !actual.isBlank()) {
+        if (CodigoStockPc.esCodigoValido(actual)) {
             return actual.trim();
         }
         if (stockFichaRepository == null && stockUnidadesService == null) {
-            return null;
+            return actual != null && !actual.isBlank() ? actual.trim() : null;
         }
-        try {
-            List<String> existentes = new java.util.ArrayList<>();
-            if (stockFichaRepository != null) {
-                for (StockFicha f : stockFichaRepository.findAll()) {
-                    if (f != null && f.getCodigoInterno() != null) {
-                        existentes.add(f.getCodigoInterno());
-                    }
+        if (stockFichaRepository != null && pc.getUuid() != null) {
+            StockFicha previa;
+            try {
+                previa = buscarFichaStockActiva(pc.getUuid(), null);
+            } catch (Exception ex) {
+                if (ex instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
                 }
+                throw new IllegalStateException("No se pudo leer stock_fichas para la PC " + pc.getUuid(), ex);
             }
-            // Stock legacy (periféricos manuales, celulares, computadoras): puede haber PC-N/NB-N ya usados.
-            if (stockUnidadesService != null) {
-                for (FichaLectura f : stockUnidadesService.leerFichas()) {
-                    if (f != null && f.getCodigoInterno() != null) {
-                        existentes.add(f.getCodigoInterno());
-                    }
-                }
+            if (previa != null && CodigoStockPc.esCodigoValido(previa.getCodigoInterno())) {
+                return previa.getCodigoInterno().trim();
             }
-            return CodigoStockPc.siguiente(CodigoStockPc.prefijo(tipoEquipo), existentes, candidato -> {
-                try {
-                    return computadoraRepository.findByCodigoInterno(candidato) != null;
-                } catch (Exception ex) {
-                    throw new IllegalStateException("No se pudo verificar el código " + candidato, ex);
-                }
-            });
-        } catch (ExecutionException | InterruptedException ex) {
-            if (ex instanceof InterruptedException) {
-                Thread.currentThread().interrupt();
-            }
-            throw new IllegalStateException("No se pudo calcular el código de stock para " + pc.getUuid(), ex);
         }
+        return new CodigoStockService(stockFichaRepository, stockUnidadesService, computadoraRepository)
+                .siguiente(CodigoStockPc.prefijo(tipoEquipo));
     }
 
     /**
@@ -656,16 +684,15 @@ public class ComputadoraService {
      */
     private void registrarFichaStockIngreso(String uuid, Computadora pc, String codigo, String tipoEquipo,
             String desc, String ubicacionDeposito, String condicion) {
-        if (stockFichaRepository == null) {
+        if (stockFichaRepository == null || !usaFichas()) {
+            // Con fuente=legacy el listado se arma desde las colecciones y la PC aparece
+            // con el codigo_interno guardado en computadoras: no se crean fichas sueltas.
             return;
         }
         try {
             List<StockFicha> todas = stockFichaRepository.findAll();
-            if (todas == null || todas.isEmpty()) {
-                // stock_fichas todavía no está en uso: el listado se arma desde las colecciones
-                // legacy y la PC aparece con el codigo_interno guardado en computadoras.
-                // Crear la primera ficha haría que el listado muestre solo stock_fichas.
-                return;
+            if (todas == null) {
+                todas = List.of();
             }
             String refOrigen = "computadoras/" + uuid;
             StockFicha vieja = null;
@@ -697,18 +724,20 @@ public class ComputadoraService {
                         .refOrigen(refOrigen)
                         .cantidad(1)
                         .createdAt(vieja != null && vieja.getCreatedAt() != null ? vieja.getCreatedAt() : ahora)
-                        .notas(vieja != null && vieja.getNotas() != null ? vieja.getNotas() : "")
+                        .comentarios(vieja != null && vieja.getComentarios() != null ? vieja.getComentarios() : "")
                         .build();
             }
-            ficha.setEstado("EN_DEPOSITO");
+            ficha.setEstado(NormalizadorValoresStock.ESTADO_EN_DEPOSITO);
             ficha.setResponsableId(null);
             ficha.setResponsableNombre(null);
             ficha.setArea(null);
+            ficha.setAsignacionTipo(null);
             ficha.setRefOrigen(refOrigen);
-            ficha.setUbicacion(ubicacionDeposito != null ? ubicacionDeposito
-                    : (ficha.getUbicacion() != null && !ficha.getUbicacion().isBlank() ? ficha.getUbicacion() : "Depósito Sistemas"));
-            ficha.setCondicion(condicion != null && !condicion.isBlank() ? condicion.trim()
-                    : (ficha.getCondicion() != null ? ficha.getCondicion() : "USADA"));
+            ficha.setComputadoraRef(uuid);
+            ficha.setUbicacion(NormalizadorValoresStock.ubicacionFicha(ubicacionDeposito));
+            ficha.setCondicion(condicion != null && !condicion.isBlank()
+                    ? NormalizadorValoresStock.condicionFicha(condicion)
+                    : NormalizadorValoresStock.condicionFicha(ficha.getCondicion()));
             ficha.setUpdatedAt(ahora);
             stockFichaRepository.save(ficha);
 
@@ -719,7 +748,12 @@ public class ComputadoraService {
                 stockFichaRepository.save(vieja);
             }
         } catch (Exception ex) {
-            log.warn("Stock Ficha: no se pudo registrar la ficha de stock {} para uuid={}: {}", codigo, uuid, ex.getMessage());
+            if (ex instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            // Con fuente=fichas la ficha es la verdad: si no se guarda, la PC no aparecería en depósito.
+            throw new IllegalStateException("No se pudo registrar la ficha de stock " + codigo
+                    + " para la PC " + uuid + ": " + ex.getMessage(), ex);
         }
     }
 
@@ -729,28 +763,30 @@ public class ComputadoraService {
             StockFicha ficha = buscarFichaStockActiva(uuid, codigoInterno);
             if (ficha != null) {
                 if (cuerpo.containsKey("condicion") && cuerpo.get("condicion") != null) {
-                    ficha.setCondicion(String.valueOf(cuerpo.get("condicion")).trim());
+                    ficha.setCondicion(NormalizadorValoresStock.condicionFicha(String.valueOf(cuerpo.get("condicion"))));
                 }
-                if (cuerpo.containsKey("ubicacion") && cuerpo.get("ubicacion") != null) {
-                    ficha.setUbicacion(String.valueOf(cuerpo.get("ubicacion")).trim());
-                }
+                // cuerpo.ubicacion es el área operativa (enum) de la PC, no la ubicación de depósito:
+                // va a ficha.area cuando la PC está asignada.
 
                 String asignacionTipo = null;
                 if (cuerpo.containsKey("asignacionTipo") && cuerpo.get("asignacionTipo") != null) {
                     asignacionTipo = String.valueOf(cuerpo.get("asignacionTipo")).trim().toUpperCase();
                 }
 
-                if ("AREA".equals(asignacionTipo)) {
-                    ficha.setEstado("ASIGNADA");
-                    ficha.setResponsableNombre(null);
-                    ficha.setResponsableId(null);
+                if ("AREA".equals(asignacionTipo) || "PERSONA".equals(asignacionTipo)) {
+                    ficha.setEstado(NormalizadorValoresStock.ESTADO_ASIGNADA);
+                    ficha.setAsignacionTipo(asignacionTipo);
+                    ficha.setUbicacion(null);
                     if (cuerpo.get("ubicacion") != null) {
-                        ficha.setArea(String.valueOf(cuerpo.get("ubicacion")).trim());
+                        ficha.setArea(NormalizadorValoresStock.ubicacionFicha(String.valueOf(cuerpo.get("ubicacion"))));
                     }
-                } else if ("PERSONA".equals(asignacionTipo)) {
-                    ficha.setEstado("ASIGNADA");
-                    Object ri = cuerpo.get("responsableInventario");
-                    ficha.setResponsableNombre(ri != null ? String.valueOf(ri).trim() : null);
+                    if ("AREA".equals(asignacionTipo)) {
+                        ficha.setResponsableNombre(null);
+                        ficha.setResponsableId(null);
+                    } else {
+                        Object ri = cuerpo.get("responsableInventario");
+                        ficha.setResponsableNombre(ri != null ? String.valueOf(ri).trim() : null);
+                    }
                 }
                 ficha.setUpdatedAt(Timestamp.now());
                 stockFichaRepository.save(ficha);
@@ -768,15 +804,19 @@ public class ComputadoraService {
             StockFicha ficha = buscarFichaStockActiva(uuid, codigoInterno);
             if (ficha == null) return;
             if (destino == EstadoOperativo.ASIGNADA) {
-                ficha.setEstado("ASIGNADA");
+                ficha.setEstado(NormalizadorValoresStock.ESTADO_ASIGNADA);
                 Object ri = cuerpo != null ? cuerpo.get("responsableInventario") : null;
                 ficha.setResponsableNombre(ri != null ? String.valueOf(ri).trim() : null);
+                ficha.setAsignacionTipo(ri != null ? "PERSONA" : "AREA");
+                ficha.setUbicacion(null);
                 ficha.setArea(null);
             } else if (destino == EstadoOperativo.SIN_ASIGNAR) {
-                ficha.setEstado("EN_DEPOSITO");
+                ficha.setEstado(NormalizadorValoresStock.ESTADO_EN_DEPOSITO);
                 ficha.setResponsableId(null);
                 ficha.setResponsableNombre(null);
                 ficha.setArea(null);
+                ficha.setAsignacionTipo(null);
+                ficha.setUbicacion(NormalizadorValoresStock.UBICACION_DEPOSITO);
             }
             ficha.setUpdatedAt(Timestamp.now());
             stockFichaRepository.save(ficha);
@@ -798,12 +838,17 @@ public class ComputadoraService {
         if (ficha == null) {
             for (StockFicha f : stockFichaRepository.findAll()) {
                 if (f != null && !"REEMPLAZADA".equalsIgnoreCase(f.getEstado())
-                        && ("computadoras/" + uuid).equalsIgnoreCase(f.getRefOrigen())) {
+                        && (uuid.equals(f.getComputadoraRef())
+                            || ("computadoras/" + uuid).equalsIgnoreCase(f.getRefOrigen()))) {
                     return f;
                 }
             }
         }
         return ficha;
+    }
+
+    private boolean usaFichas() {
+        return stockUnidadesService != null && stockUnidadesService.usaFichas();
     }
 
     public int enviarComandoMasivo(List<String> uuids, String comando) throws ExecutionException, InterruptedException {

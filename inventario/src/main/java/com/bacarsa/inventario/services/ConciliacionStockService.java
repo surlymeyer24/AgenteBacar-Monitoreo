@@ -102,7 +102,9 @@ public class ConciliacionStockService {
         Computadora agente = computadoraRepository.findByUuid(agenteUuid);
 
         MergeResult merge = ConciliacionMergeHelper.construirMerge(stockDoc, agenteDoc, agenteUuid);
-        boolean identidad = sugerencia.getOrigen() == com.bacarsa.inventario.models.OrigenConciliacion.IDENTIDAD_DUDOSA;
+        // IDENTIDAD_DUDOSA y SIN_VINCULAR: la persona eligió la ficha; no se compara contra baseline.
+        boolean identidad = sugerencia.getOrigen() == com.bacarsa.inventario.models.OrigenConciliacion.IDENTIDAD_DUDOSA
+                || sugerencia.getOrigen() == com.bacarsa.inventario.models.OrigenConciliacion.SIN_VINCULAR;
         ComparacionResult comparacion = identidad
                 ? new ComparacionResult(EstadoReporteAgente.CONFIRMADA, EstadoConciliacion.COINCIDE,
                         List.of(), Map.of("unir", "identidad"))

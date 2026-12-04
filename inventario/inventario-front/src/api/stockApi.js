@@ -119,3 +119,27 @@ export async function fetchHistorialMovimientos(codigo) {
   }
   return res.json();
 }
+
+/** PCs con agente que no están en ninguna ficha de stock («Detectadas sin ingresar»). */
+export async function fetchPcsSinFicha() {
+  const res = await apiFetch(`${API_ORIGIN}/api/stock/pcs-sin-ficha`);
+  if (!res.ok) {
+    const errorText = await res.text();
+    throw new Error(mensajeErrorApi(errorText, `Error ${res.status}: no se pudieron cargar las PCs sin ficha`));
+  }
+  return res.json();
+}
+
+/** Da código y ficha de stock a una PC con agente. estado: EN_DEPOSITO | ASIGNADA. */
+export async function registrarPcEnStock(uuid, estado) {
+  const res = await apiFetch(`${API_ORIGIN}/api/stock/pcs/${encodeURIComponent(uuid)}/registrar`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ estado }),
+  });
+  if (!res.ok) {
+    const errorText = await res.text();
+    throw new Error(mensajeErrorApi(errorText, `Error ${res.status}: no se pudo registrar la PC en stock`));
+  }
+  return res.json();
+}

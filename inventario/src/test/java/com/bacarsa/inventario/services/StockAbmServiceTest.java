@@ -173,10 +173,10 @@ class StockAbmServiceTest {
     }
 
     @Test
-    void altaConStockFichasEnUsoCreaFicha() throws Exception {
+    void altaConFuenteFichasCreaFichaAunqueLaColeccionEsteVacia() throws Exception {
         when(stockUnidadesService.leerFichas()).thenReturn(List.of());
-        when(stockFichaRepository.findAll()).thenReturn(List.of(
-                StockFicha.builder().codigoInterno("MON-1").estado("EN_DEPOSITO").build()));
+        when(stockUnidadesService.usaFichas()).thenReturn(true);
+        when(stockFichaRepository.findAll()).thenReturn(List.of());
         UnidadStockDTO esperado = new UnidadStockDTO();
         esperado.setCodigo("TEC-1");
         when(stockUnidadesService.obtenerPorCodigo("TEC-1")).thenReturn(esperado);
@@ -192,6 +192,35 @@ class StockAbmServiceTest {
         verify(stockFichaRepository).save(fichaCaptor.capture());
         assertEquals("TEC-1", fichaCaptor.getValue().getCodigoInterno());
         assertEquals("EN_DEPOSITO", fichaCaptor.getValue().getEstado());
+        assertEquals("deposito", fichaCaptor.getValue().getUbicacion());
+    }
+
+    @Test
+    void modificarConFuenteFichasSinFichaDa409() throws Exception {
+        when(stockUnidadesService.leerFichas()).thenReturn(List.of());
+        when(stockUnidadesService.usaFichas()).thenReturn(true);
+        when(stockFichaRepository.findById("TEC-99")).thenReturn(null);
+
+        org.junit.jupiter.api.Assertions.assertThrows(
+                com.bacarsa.inventario.exception.ApiConflictException.class,
+                () -> service.modificar("TEC-99", new ModificarUnidadStockDTO(), "user-1"));
+    }
+
+    @Test
+    void reactivarDejaFichaEnDepositoSinAsignacion() throws Exception {
+        when(stockUnidadesService.leerFichas()).thenReturn(List.of());
+        StockFicha f = StockFicha.builder().codigoInterno("TEC-5").estado("BAJA")
+                .asignacionTipo("PERSONA").responsableNombre("Ana").ubicacion(null).build();
+        when(stockFichaRepository.findById("TEC-5")).thenReturn(f);
+
+        service.reactivar("TEC-5", "user-1");
+
+        ArgumentCaptor<StockFicha> cap = ArgumentCaptor.forClass(StockFicha.class);
+        verify(stockFichaRepository).save(cap.capture());
+        assertEquals("EN_DEPOSITO", cap.getValue().getEstado());
+        assertEquals("deposito", cap.getValue().getUbicacion());
+        assertEquals(null, cap.getValue().getResponsableNombre());
+        assertEquals(null, cap.getValue().getAsignacionTipo());
     }
 
     @Test
@@ -285,11 +314,11 @@ class StockAbmServiceTest {
     }
 
     @Test
-    void modificar_stockFicha_guardaComentariosEnNotas() throws Exception {
+    void modificar_stockFicha_guardaComentarios() throws Exception {
         StockFicha existente = StockFicha.builder()
                 .codigoInterno("TEC-3")
                 .tipo("teclado")
-                .notas("nota previa")
+                .comentarios("nota previa")
                 .build();
         when(stockFichaRepository.findById("TEC-3")).thenReturn(existente);
         when(stockUnidadesService.leerFichas()).thenReturn(List.of());
@@ -303,7 +332,7 @@ class StockAbmServiceTest {
 
         ArgumentCaptor<StockFicha> fichaCaptor = ArgumentCaptor.forClass(StockFicha.class);
         verify(stockFichaRepository).save(fichaCaptor.capture());
-        assertEquals("comentario visible", fichaCaptor.getValue().getNotas());
+        assertEquals("comentario visible", fichaCaptor.getValue().getComentarios());
     }
 
     @Test

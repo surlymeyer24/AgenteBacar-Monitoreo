@@ -133,9 +133,11 @@ export function useEditPcStock({
     try {
       const full = await fetchComputadora(pc.uuid);
       if (full) {
-        setEditPc(full);
-        populateEditPcForm(full);
-        notifyUpdated(full);
+        // ComputadoraDTO no trae todo (p. ej. comentarios): lo que vino de la ficha se conserva.
+        const merged = { ...pc, ...full };
+        setEditPc(merged);
+        populateEditPcForm(merged);
+        notifyUpdated(merged);
       }
     } catch {
       setEditPcError('No se pudieron cargar los datos de la computadora.');
