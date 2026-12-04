@@ -105,7 +105,7 @@ public class StockUnidadesService {
             Computadora pc = ficha.getComputadoraRef() != null ? pcs.get(ficha.getComputadoraRef()) : null;
             if (pc != null) {
                 dto.setHostname(pc.getHostname());
-                dto.setTieneAgente(Boolean.TRUE.equals(pc.getTieneAgente()));
+                dto.setTieneAgente(pc.reportoAgente());
             }
             dtos.add(dto);
         }

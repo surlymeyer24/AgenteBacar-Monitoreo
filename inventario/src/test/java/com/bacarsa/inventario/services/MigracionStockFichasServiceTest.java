@@ -263,6 +263,19 @@ class MigracionStockFichasServiceTest {
     }
 
     @Test
+    void cargaManualConCodigoReemplazada_seOmiteYNoGeneraCodigo() throws Exception {
+        when(perifericoManualRepository.findAll()).thenReturn(List.of(
+                periferico("pm-5", "PC-5-REEMPLAZADA", "computadora", "Baja", "BAJA")));
+
+        MigracionStockFichasResultDTO r = service.migrar(false, false);
+
+        assertEquals(1, r.getOmitidas().size());
+        assertEquals("duplicado_reemplazado", r.getOmitidas().get(0).get("motivo"));
+        assertTrue(r.getCodigosGenerados().isEmpty());
+        verify(stockFichaRepository, never()).save(any());
+    }
+
+    @Test
     void codigoCompartidoEntreDosCargasManuales_sigueSiendoColision() throws Exception {
         when(perifericoManualRepository.findAll()).thenReturn(List.of(
                 periferico("pm-a", "TEC-4", "teclado", "Sin Asignar", "DEPOSITO"),

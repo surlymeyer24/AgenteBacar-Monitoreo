@@ -266,4 +266,30 @@ class VinculacionStockServiceTest {
         assertEquals(1, res.size());
         assertEquals("ag-4", res.get(0).getUuid());
     }
+
+    @Test
+    void pcsSinFicha_tieneAgenteNullPeroElAgenteReporto_cuentaComoConAgente() throws Exception {
+        when(fichas.findAll()).thenReturn(List.of());
+        Computadora vieja = pc("ag-7", "VIEJA-CON-AGENTE", null);
+        vieja.setUltimaSincronizacion(com.google.cloud.Timestamp.now());
+        when(computadoras.findAll()).thenReturn(List.of(vieja, pc("st-2", "SIN-AGENTE", null)));
+
+        List<Computadora> res = service.pcsSinFicha();
+
+        assertEquals(1, res.size());
+        assertEquals("ag-7", res.get(0).getUuid());
+    }
+
+    @Test
+    void fichasPcSinAgente_noOfreceFichasDePcsQueReportan() throws Exception {
+        when(fichas.findAll()).thenReturn(List.of(
+                fichaPc("NB-2", "ag-8", "computadoras/ag-8"), fichaPc("PC-4", null, "perifericos_manuales/m4")));
+        Computadora conReporte = pc("ag-8", "NB-MAURO", null);
+        conReporte.setUltimaSincronizacion(com.google.cloud.Timestamp.now());
+        when(computadoras.findAll()).thenReturn(List.of(conReporte));
+
+        List<String> libres = service.fichasPcSinAgente().stream().map(f -> f.getCodigo()).toList();
+
+        assertEquals(List.of("PC-4"), libres);
+    }
 }

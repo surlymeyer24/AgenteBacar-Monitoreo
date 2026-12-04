@@ -125,7 +125,7 @@ export async function fetchPcsSinFicha() {
   const res = await apiFetch(`${API_ORIGIN}/api/stock/pcs-sin-ficha`);
   if (!res.ok) {
     const errorText = await res.text();
-    throw new Error(errorText || `Error ${res.status}: no se pudieron cargar las PCs sin ficha`);
+    throw new Error(mensajeErrorApi(errorText, `Error ${res.status}: no se pudieron cargar las PCs sin ficha`));
   }
   return res.json();
 }
@@ -139,7 +139,7 @@ export async function registrarPcEnStock(uuid, estado) {
   });
   if (!res.ok) {
     const errorText = await res.text();
-    throw new Error(errorText || `Error ${res.status}: no se pudo registrar la PC en stock`);
+    throw new Error(mensajeErrorApi(errorText, `Error ${res.status}: no se pudo registrar la PC en stock`));
   }
   return res.json();
 }

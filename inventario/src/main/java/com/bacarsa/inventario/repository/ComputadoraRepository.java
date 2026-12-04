@@ -467,7 +467,7 @@ public class ComputadoraRepository {
             if (pc == null) {
                 continue;
             }
-            if (Boolean.TRUE.equals(pc.getTieneAgente()) || pc.getUltimaSincronizacion() != null) {
+            if (pc.reportoAgente()) {
                 continue;
             }
             boolean deposito = Boolean.TRUE.equals(pc.getEnDeposito())

@@ -159,7 +159,7 @@ public class VinculacionStockService {
         }
         String ref = ficha.getComputadoraRef();
         Computadora pcFicha = ref != null && !ref.isBlank() ? computadoraRepository.findByUuid(ref) : null;
-        if (pcFicha != null && Boolean.TRUE.equals(pcFicha.getTieneAgente()) && !ref.equals(agenteUuid)) {
+        if (pcFicha != null && pcFicha.reportoAgente() && !ref.equals(agenteUuid)) {
             throw new ApiConflictException("La ficha " + codigo + " ya está vinculada a una PC con agente");
         }
 
@@ -204,7 +204,7 @@ public class VinculacionStockService {
         Set<String> vinculadas = uuidsConFicha();
         List<Computadora> res = new ArrayList<>();
         for (Computadora pc : computadoraRepository.findAll()) {
-            if (pc != null && Boolean.TRUE.equals(pc.getTieneAgente()) && pc.getUuid() != null
+            if (pc != null && pc.reportoAgente() && pc.getUuid() != null
                     && (pc.getFichaReemplazadaPor() == null || pc.getFichaReemplazadaPor().isBlank())
                     && !vinculadas.contains(pc.getUuid())) {
                 res.add(pc);
@@ -320,7 +320,7 @@ public class VinculacionStockService {
             }
             String ref = f.getComputadoraRef();
             Computadora pc = ref != null ? pcs.get(ref) : null;
-            if (pc == null || !Boolean.TRUE.equals(pc.getTieneAgente())) {
+            if (pc == null || !pc.reportoAgente()) {
                 libres.add(f);
             }
         }

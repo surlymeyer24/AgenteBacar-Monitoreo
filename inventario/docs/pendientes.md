@@ -450,9 +450,17 @@ Fuentes: `docs/auditorias/2026-11-27-auditoria.md` (los IDs remiten a ese inform
 
 ### Plan stock_fichas (2026-12-03): fuera de alcance y menores de la revisión del 2026-12-04
 
-Contexto: se implementaron los PR1–PR4 del plan más un commit de correcciones de la revisión (hallazgos 1–8). Siguen sin push y sin probar en el emulador con datos reales.
+Contexto: se implementaron los PR1–PR4 del plan más un commit de correcciones de la revisión (hallazgos 1–8). El 2026-12-04 se probó en el emulador con un export filtrado de prod (`D:/Backups/firestore/stock-emu-2026-12-04b`): migración real con 99 fichas y 0 colisiones; la segunda corrida no crea nada. Sin push.
 
-- [ ] **Corte en prod.** Lo hace el usuario: backup GCS, migración en dry-run, migración real, `app.stock.fuente=fichas`, redeploy, deploy de reglas. Antes de eso, probar en el emulador con un export de prod.
+- [ ] **Corte en prod.** Lo hace el usuario: backup GCS (ya está `backup-2026-12-04`), migración en dry-run, migración real, `app.stock.fuente=fichas`, redeploy, deploy de reglas. El dry-run en prod tiene que dar lo mismo que en el emulador: 99 fichas, 5 omitidas (4 `detectada_sin_ingresar` y 1 `duplicado_reemplazado`), PC-65 a PC-71 generados para las PCs del agente.
+- [x] **Colisiones de código entre carga manual y PC del agente** (PC-1, 2, 3, 4, 6, 7 y 8): la carga manual conserva el código impreso y la PC recibe uno nuevo. Decidido por el usuario el 2026-12-04 (`8554d58`).
+- [x] **Editar una PC desde el depósito no actualizaba la ficha** y "Dar código → En depósito" daba 400 "El estado no cambió". También: las cargas manuales de PC abrían el modal de PC (404) y el modal borraba los comentarios (`ff8789e`, 2026-12-04).
+- [x] **`StockFicha` se guardaba en camelCase**: `@PropertyName` estaba sobre campos privados y el SDK lo ignoraba. Ahora va en getters y setters, y los documentos quedan en snake_case como dice el esquema (2026-12-04). En prod `stock_fichas` estaba vacía, así que no hace falta migrar nada.
+- [x] **`tiene_agente` en null** en 75 de 80 PCs: "Detectadas sin ingresar" y "Sin vincular" lo leían literal. Ahora usan `Computadora.reportoAgente()`: `tiene_agente`, `primer_reporte_agente_at` o `ultima_sincronizacion` (2026-12-04).
+- [x] **`PC-5-REEMPLAZADA`**: las cargas manuales con código terminado en `-REEMPLAZADA` se omiten en la migración como `duplicado_reemplazado` (2026-12-04).
+- [x] **PC-1 contra PC-SUPERV-SP2**: descartado, no son la misma máquina (Ryzen 5 4600G de Eduardo Toledo contra una Intel de 7.ª generación en Seguridad Privada).
+- [ ] **Confirmaciones con `window.confirm()`** en "Vincular" y "Dar código" (`ConciliacionesList.jsx`): en el resto de la app se usan modales.
+- [ ] **El modal de PC ofrece condición "Nueva/Usada"** (catálogo `condiciones_equipo` de computadoras) y la ubicación de depósito es un texto libre; la ficha lo normaliza a NUEVO/USADO y `deposito`. Conviene unificarlo con el select de ubicaciones del modal genérico.
 - [ ] **Hallazgo 6 (verificar en el emulador):** si el agente sigue reportando contra el uuid viejo después de "Unir", `tiene_agente` vuelve a `true`. Ya se excluyen las PCs con `ficha_reemplazada_por` de "Detectadas sin ingresar" y de la migración, pero hay que confirmar que el reporte no genere otra cosa (otra sugerencia o una ficha).
 - [ ] **Asignar a un área fuera del enum** deja en `computadoras.ubicacion` el área anterior. Conviene escribir null (`StockAsignacionesService`, `areaEnumValida`).
 - [ ] **Tests que faltan:** mapper (plan 3.3); `listar` con fuente=fichas propagando un error de lectura; hook de `ComputadoraHistorialService` (ALTA_NUEVA → sugerencia); dedupe de `MatchingIdentidadService.registrarConflicto`.
@@ -460,7 +468,7 @@ Contexto: se implementaron los PR1–PR4 del plan más un commit de correcciones
   - "Sin vincular" sale de la consulta de pendientes, que trae 50 como máximo y solo los últimos 90 días.
   - El contador de "Pendientes" cuenta solo la página cargada.
   - El contador de "Detectadas" aparece recién al abrir la pestaña.
-  - Con fuente=legacy, "Detectadas" muestra un 409 crudo.
+  - Con fuente=legacy, "Detectadas" muestra un 409 (ahora con el mensaje, no el JSON crudo).
 - [ ] **"Dar código" como Asignada** deja marca y modelo vacíos (`Computadora` no tiene esos campos) y la descripción es el hostname.
 - [ ] **Concurrencia en códigos:** dos altas simultáneas pueden obtener el mismo código (`StockFichaRepository.save` hace `set()` sin precondición). Ya pasaba antes.
 - [ ] **Documentar en el esquema del plan** los valores `EN_MANTENIMIENTO` (estado) y `PC` (`asignacion_tipo` para periféricos conectados a una PC).

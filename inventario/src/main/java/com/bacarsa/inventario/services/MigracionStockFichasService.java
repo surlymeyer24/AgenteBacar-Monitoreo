@@ -124,6 +124,13 @@ public class MigracionStockFichasService {
                 omitir(r, ColeccionesStock.PERIFERICOS_MANUALES, p.getId(), p.getCodigoInterno(), "absorbido");
                 continue;
             }
+            // Reparación manual de duplicados: el código renombrado a "XX-n-REEMPLAZADA" marca un
+            // registro dado de baja porque la unidad viva es otra (ej. PC-5-REEMPLAZADA → NB-10).
+            if (p.getCodigoInterno() != null
+                    && p.getCodigoInterno().trim().toUpperCase(Locale.ROOT).endsWith("-REEMPLAZADA")) {
+                omitir(r, ColeccionesStock.PERIFERICOS_MANUALES, p.getId(), p.getCodigoInterno(), "duplicado_reemplazado");
+                continue;
+            }
             candidatas.add(desdePeriferico(p, r));
         }
         for (Celular c : nn(celularRepository.findAll())) {
