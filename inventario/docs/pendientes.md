@@ -452,7 +452,7 @@ Fuentes: `docs/auditorias/2026-11-27-auditoria.md` (los IDs remiten a ese inform
 
 Contexto: se implementaron los PR1–PR4 del plan más un commit de correcciones de la revisión (hallazgos 1–8). El 2026-12-04 se probó en el emulador con un export filtrado de prod (`D:/Backups/firestore/stock-emu-2026-12-04b`): migración real con 99 fichas y 0 colisiones; la segunda corrida no crea nada. Sin push.
 
-- [ ] **Corte en prod.** Lo hace el usuario: backup GCS (ya está `backup-2026-12-04`), migración en dry-run, migración real, `app.stock.fuente=fichas`, redeploy, deploy de reglas. El dry-run en prod tiene que dar lo mismo que en el emulador: 99 fichas, 5 omitidas (4 `detectada_sin_ingresar` y 1 `duplicado_reemplazado`), PC-65 a PC-71 generados para las PCs del agente.
+- [x] **Corte en prod** (hecho por el usuario el 2026-12-04; dry-run y migración real dieron 99/5 y PC-65 a PC-71; `APP_STOCK_FUENTE=fichas`). Pasos que siguió: backup GCS (ya está `backup-2026-12-04`), migración en dry-run, migración real, `app.stock.fuente=fichas`, redeploy, deploy de reglas. El dry-run en prod tiene que dar lo mismo que en el emulador: 99 fichas, 5 omitidas (4 `detectada_sin_ingresar` y 1 `duplicado_reemplazado`), PC-65 a PC-71 generados para las PCs del agente.
 - [x] **Colisiones de código entre carga manual y PC del agente** (PC-1, 2, 3, 4, 6, 7 y 8): la carga manual conserva el código impreso y la PC recibe uno nuevo. Decidido por el usuario el 2026-12-04 (`8554d58`).
 - [x] **Editar una PC desde el depósito no actualizaba la ficha** y "Dar código → En depósito" daba 400 "El estado no cambió". También: las cargas manuales de PC abrían el modal de PC (404) y el modal borraba los comentarios (`ff8789e`, 2026-12-04).
 - [x] **`StockFicha` se guardaba en camelCase**: `@PropertyName` estaba sobre campos privados y el SDK lo ignoraba. Ahora va en getters y setters, y los documentos quedan en snake_case como dice el esquema (2026-12-04). En prod `stock_fichas` estaba vacía, así que no hace falta migrar nada.
@@ -461,7 +461,7 @@ Contexto: se implementaron los PR1–PR4 del plan más un commit de correcciones
 - [x] **PC-1 contra PC-SUPERV-SP2**: descartado, no son la misma máquina (Ryzen 5 4600G de Eduardo Toledo contra una Intel de 7.ª generación en Seguridad Privada).
 - [ ] **Confirmaciones con `window.confirm()`** en "Vincular" y "Dar código" (`ConciliacionesList.jsx`): en el resto de la app se usan modales.
 - [ ] **El modal de PC ofrece condición "Nueva/Usada"** (catálogo `condiciones_equipo` de computadoras) y la ubicación de depósito es un texto libre; la ficha lo normaliza a NUEVO/USADO y `deposito`. Conviene unificarlo con el select de ubicaciones del modal genérico.
-- [ ] **Hallazgo 6 (verificar en el emulador):** si el agente sigue reportando contra el uuid viejo después de "Unir", `tiene_agente` vuelve a `true`. Ya se excluyen las PCs con `ficha_reemplazada_por` de "Detectadas sin ingresar" y de la migración, pero hay que confirmar que el reporte no genere otra cosa (otra sugerencia o una ficha).
+- [x] **Hallazgo 6:** resuelto el 2026-12-04. El reporte contra un uuid marcado `ficha_reemplazada_por` ahora va a la PC canónica (`MatchingIdentidadService`), sin verificar en el emulador. Original: si el agente sigue reportando contra el uuid viejo después de "Unir", `tiene_agente` vuelve a `true`. Ya se excluyen las PCs con `ficha_reemplazada_por` de "Detectadas sin ingresar" y de la migración, pero hay que confirmar que el reporte no genere otra cosa (otra sugerencia o una ficha).
 - [ ] **Asignar a un área fuera del enum** deja en `computadoras.ubicacion` el área anterior. Conviene escribir null (`StockAsignacionesService`, `areaEnumValida`).
 - [ ] **Tests que faltan:** mapper (plan 3.3); `listar` con fuente=fichas propagando un error de lectura; hook de `ComputadoraHistorialService` (ALTA_NUEVA → sugerencia); dedupe de `MatchingIdentidadService.registrarConflicto`.
 - [ ] **Front de Conciliaciones:**
@@ -473,6 +473,9 @@ Contexto: se implementaron los PR1–PR4 del plan más un commit de correcciones
 - [ ] **Concurrencia en códigos:** dos altas simultáneas pueden obtener el mismo código (`StockFichaRepository.save` hace `set()` sin precondición). Ya pasaba antes.
 - [ ] **Documentar en el esquema del plan** los valores `EN_MANTENIMIENTO` (estado) y `PC` (`asignacion_tipo` para periféricos conectados a una PC).
 - [ ] **Escritura en orígenes:** la migración real escribe `computadoras.codigo_interno` en las PCs que no tenían código válido (corrección del hallazgo 2). Tenerlo en cuenta para el rollback: borrar `stock_fichas` no deshace esos códigos.
+- [ ] **Asignaciones de Stock lee `stock_fichas` sin mirar el flag** (`StockAsignacionesService.listar()`): basta con que la colección tenga datos. En prod no importa porque la fuente ya es `fichas` (2026-12-04).
+- [ ] **MARIANO-CASTIL** (registro del agente viejo, id = hostname) es la misma notebook que PLABOMAGININ (NB-10). Cuando se deploye "Registro viejo de…", unificarla desde Detectadas sin ingresar. Revisar si MARCE-SANTUCHO y `cande-reartes_3f149461` son el mismo caso (2026-12-04).
+- [ ] **Sin probar en el emulador** (2026-12-04): la sugerencia "¿Unir a…?" por hostname con otro id de hardware, el desvío del reporte a la PC canónica y "Unificar".
 - [ ] **Lint del front:** `npm run lint` tiene unos 100 errores preexistentes (por ejemplo `SidebarNav.jsx:103`).
 
 ---
