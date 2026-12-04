@@ -250,6 +250,64 @@ public class VinculacionStockService {
         return StockUnidadesService.aDto(ficha);
     }
 
+    /**
+     * «Registro viejo de…»: la PC detectada sin ficha es un registro anterior de una máquina que ya tiene
+     * ficha (por ejemplo, de una versión vieja del agente). No copia datos: deja el registro viejo apuntando
+     * a la PC de la ficha ({@code ficha_reemplazada_por}, mismo marcador que «Unir») y registra un movimiento
+     * en la ficha para la trazabilidad.
+     */
+    public UnidadStockDTO marcarRegistroViejo(String uuidViejo, String codigo, String usuario)
+            throws ExecutionException, InterruptedException {
+        requiereFichas();
+        if (codigo == null || codigo.isBlank()) {
+            throw new IllegalArgumentException("Falta el código de la ficha");
+        }
+        Computadora vieja = computadoraRepository.findByUuid(uuidViejo);
+        if (vieja == null) {
+            throw new IllegalArgumentException("PC no encontrada: " + uuidViejo);
+        }
+        if (vieja.getFichaReemplazadaPor() != null && !vieja.getFichaReemplazadaPor().isBlank()) {
+            throw new ApiConflictException("La PC ya está marcada como reemplazada por " + vieja.getFichaReemplazadaPor());
+        }
+        StockFicha propia = fichaDe(uuidViejo);
+        if (propia != null) {
+            throw new ApiConflictException("La PC ya tiene la ficha " + propia.getCodigoInterno());
+        }
+        StockFicha ficha = stockFichaRepository.findById(codigo.trim());
+        if (ficha == null) {
+            throw new IllegalArgumentException("Ficha no encontrada: " + codigo);
+        }
+        if (!esPcActiva(ficha)) {
+            throw new ApiConflictException("La ficha " + codigo + " no es una PC/NB activa");
+        }
+        String uuidActual = ficha.getComputadoraRef();
+        if (uuidActual == null || uuidActual.isBlank()) {
+            throw new ApiConflictException("La ficha " + codigo + " no tiene una PC asociada: usá «Dar código» o «Vincular»");
+        }
+        if (uuidActual.equals(uuidViejo)) {
+            throw new ApiConflictException("La ficha " + codigo + " ya es de esta PC");
+        }
+        Computadora actual = computadoraRepository.findByUuid(uuidActual);
+        String hostActual = actual != null ? nvl(actual.getHostname()) : "";
+        String actor = usuario == null || usuario.isBlank() ? "SISTEMA" : usuario.trim();
+
+        Map<String, Object> updates = new HashMap<>();
+        updates.put("ficha_reemplazada_por", uuidActual);
+        updates.put("reemplazada_por_codigo", ficha.getCodigoInterno());
+        updates.put("reemplazada_motivo", "Registro viejo de " + ficha.getCodigoInterno()
+                + (hostActual.isEmpty() ? "" : " (" + hostActual + ")"));
+        updates.put("reemplazada_at", Timestamp.now());
+        updates.put("reemplazada_por_usuario", actor);
+        updates.put("en_deposito", false);
+        updates.put("tiene_agente", false);
+        computadoraRepository.mergeUpdates(uuidViejo, updates);
+
+        cerrarSinVincularPendiente(uuidViejo, actor);
+        registrarMovimiento(ficha, "UNIFICACION", uuidViejo, actor,
+                "Registro anterior " + nvl(vieja.getHostname()) + " (" + uuidViejo + ") unificado");
+        return StockUnidadesService.aDto(ficha);
+    }
+
     private StockFicha crearFichaAsignada(Computadora pc) throws ExecutionException, InterruptedException {
         String uuid = pc.getUuid();
         String tipoEquipo = pc.getTipoEquipo() != null ? pc.getTipoEquipo().getTipo() : null;
