@@ -187,15 +187,16 @@ service cloud.firestore {
 
     // -------------------------------------------------------------------------
     // stock_fichas/ y movimientos_stock/
+    // Solo escribe el backend (Admin SDK, no pasa por reglas). El front no escribe directo.
     // -------------------------------------------------------------------------
     match /stock_fichas/{codigo} {
       allow read:  if esUsuarioInventarioActivo();
-      allow write: if puedeEscribirInventario();
+      allow write: if false;
     }
 
     match /movimientos_stock/{movimientoId} {
       allow read:  if esUsuarioInventarioActivo();
-      allow write: if puedeEscribirInventario();
+      allow write: if false;
     }
   }
 }

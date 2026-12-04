@@ -7,13 +7,16 @@ import {
   confirmarConciliacion,
   rechazarConciliacion,
   posponerConciliacion,
+  vincularConciliacion,
+  fetchFichasPcSinAgente,
 } from '../api/conciliacionApi';
+import { fetchPcsSinFicha, registrarPcEnStock } from '../api/stockApi';
 import {
   StudioLoading,
   StudioError,
 } from '../components/studio/StudioUi';
 import { ModuleHeader, TabsCard } from '../components/layout';
-import { GitCompare, Monitor, Package, Check, X, Clock } from 'lucide-react';
+import { GitCompare, Monitor, Package, Check, X, Clock, Link2, PlusCircle } from 'lucide-react';
 
 const SCORE_BADGE = (score) => {
   if (score >= 70) return 'bg-emerald-100 text-emerald-800 border-emerald-200';
@@ -111,6 +114,101 @@ function SugerenciaCard({ item, onAccion, procesando }) {
   );
 }
 
+function SinVincularCard({ item, fichas, onVincular, onRechazar, procesando }) {
+  const [codigo, setCodigo] = useState('');
+  return (
+    <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      <div className="px-4 py-3 border-b border-slate-100 bg-slate-50 flex items-center gap-2">
+        <Link2 className="w-4 h-4 text-indigo-600 shrink-0" />
+        <span className="font-bold text-sm text-slate-900 truncate">
+          Agente nuevo: {item.agenteHostname || item.agenteUuid}
+        </span>
+      </div>
+      <div className="p-4 space-y-3">
+        <div className="text-sm text-slate-600">{item.agenteResumen || '—'}</div>
+        <label className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">
+          Ficha de stock (PC/NB sin agente)
+        </label>
+        <select
+          value={codigo}
+          onChange={(e) => setCodigo(e.target.value)}
+          disabled={procesando}
+          className="w-full md:w-2/3 border border-slate-300 rounded-lg px-3 py-2 text-sm"
+        >
+          <option value="">Elegí una ficha…</option>
+          {fichas.map((f) => (
+            <option key={f.codigo} value={f.codigo}>
+              {[f.codigo, f.descripcionCompleta, [f.marca, f.modelo].filter(Boolean).join(' '),
+                f.responsableNombre].filter(Boolean).join(' · ')}
+            </option>
+          ))}
+        </select>
+        {fichas.length === 0 && (
+          <p className="text-xs text-amber-700">No hay fichas PC/NB libres para vincular.</p>
+        )}
+      </div>
+      <div className="px-4 py-3 border-t border-slate-100 flex flex-wrap gap-2 items-center justify-between">
+        <span className="text-xs text-slate-400">{fmtFecha(item.fecha)}</span>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={procesando || !codigo}
+            onClick={() => onVincular(item.id, codigo)}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50"
+          >
+            <Check className="w-3.5 h-3.5" /> Vincular
+          </button>
+          <button
+            type="button"
+            disabled={procesando}
+            onClick={() => onRechazar(item.id)}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold disabled:opacity-50"
+          >
+            <X className="w-3.5 h-3.5" /> Descartar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DetectadaRow({ pc, onRegistrar, procesando }) {
+  const [estado, setEstado] = useState('ASIGNADA');
+  return (
+    <tr className="border-t border-slate-100">
+      <td className="px-3 py-2">
+        <Link to={`/computadoras/${pc.uuid}`} className="font-semibold text-indigo-700 hover:underline">
+          {pc.hostname || pc.uuid}
+        </Link>
+      </td>
+      <td className="px-3 py-2 text-slate-600">{pc.tipoEquipo || '—'}</td>
+      <td className="px-3 py-2 text-slate-600">{pc.responsableInventario || pc.usuarioActual || '—'}</td>
+      <td className="px-3 py-2 text-slate-600">{pc.codigoInterno || '—'}</td>
+      <td className="px-3 py-2">
+        <div className="flex items-center gap-2 justify-end">
+          <select
+            value={estado}
+            onChange={(e) => setEstado(e.target.value)}
+            disabled={procesando}
+            className="border border-slate-300 rounded-lg px-2 py-1 text-xs"
+          >
+            <option value="ASIGNADA">Asignada</option>
+            <option value="EN_DEPOSITO">En depósito</option>
+          </select>
+          <button
+            type="button"
+            disabled={procesando}
+            onClick={() => onRegistrar(pc, estado)}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-50"
+          >
+            <PlusCircle className="w-3.5 h-3.5" /> Dar código
+          </button>
+        </div>
+      </td>
+    </tr>
+  );
+}
+
 export default function ConciliacionesList() {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState('pendientes');
@@ -128,6 +226,54 @@ export default function ConciliacionesList() {
     queryFn: fetchStockSinAgente,
     enabled: tab === 'stock',
   });
+
+  const { data: fichasLibres = [] } = useQuery({
+    queryKey: ['stock', 'fichas-pc-sin-agente'],
+    queryFn: fetchFichasPcSinAgente,
+    enabled: tab === 'sin-vincular',
+  });
+
+  const { data: pcsSinFicha = [], isLoading: cargandoDetectadas, error: errorDetectadas } = useQuery({
+    queryKey: ['stock', 'pcs-sin-ficha'],
+    queryFn: fetchPcsSinFicha,
+    enabled: tab === 'detectadas',
+  });
+
+  async function invalidarTodo() {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['conciliaciones'] }),
+      queryClient.invalidateQueries({ queryKey: ['stock'] }),
+    ]);
+  }
+
+  async function onVincular(id, codigo) {
+    if (!window.confirm(`¿Vincular este agente a la ficha ${codigo}?`)) return;
+    setProcesandoId(id);
+    setErrorAccion(null);
+    try {
+      await vincularConciliacion(id, codigo);
+      await invalidarTodo();
+    } catch (e) {
+      setErrorAccion(e.message || 'No se pudo vincular');
+    } finally {
+      setProcesandoId(null);
+    }
+  }
+
+  async function onRegistrar(pc, estado) {
+    const etiqueta = estado === 'ASIGNADA' ? 'asignada' : 'en depósito';
+    if (!window.confirm(`¿Dar código de stock a ${pc.hostname || pc.uuid} como ${etiqueta}?`)) return;
+    setProcesandoId(pc.uuid);
+    setErrorAccion(null);
+    try {
+      await registrarPcEnStock(pc.uuid, estado);
+      await invalidarTodo();
+    } catch (e) {
+      setErrorAccion(e.message || 'No se pudo registrar la PC');
+    } finally {
+      setProcesandoId(null);
+    }
+  }
 
   async function onAccion(tipo, id) {
     if (!window.confirm(tipo === 'confirmar'
@@ -151,7 +297,9 @@ export default function ConciliacionesList() {
     }
   }
 
-  const pendientes = pendientesData?.items ?? [];
+  const todasPendientes = pendientesData?.items ?? [];
+  const sinVincular = todasPendientes.filter((i) => i.origen === 'SIN_VINCULAR');
+  const pendientes = todasPendientes.filter((i) => i.origen !== 'SIN_VINCULAR');
 
   return (
     <div className="flex flex-col space-y-4 pb-6 w-full" id="modulo-conciliaciones">
@@ -166,7 +314,17 @@ export default function ConciliacionesList() {
           {
             key: 'pendientes',
             label: 'Pendientes',
-            count: pendientesData?.total ?? pendientes.length,
+            count: pendientes.length,
+          },
+          {
+            key: 'sin-vincular',
+            label: 'Sin vincular',
+            count: sinVincular.length || undefined,
+          },
+          {
+            key: 'detectadas',
+            label: 'Detectadas sin ingresar',
+            count: pcsSinFicha.length || undefined,
           },
           {
             key: 'stock',
@@ -203,6 +361,66 @@ export default function ConciliacionesList() {
                   />
                 ))}
               </div>
+            </>
+          )}
+
+          {tab === 'sin-vincular' && (
+            <>
+              {cargandoPendientes && <StudioLoading />}
+              {!cargandoPendientes && sinVincular.length === 0 && (
+                <p className="text-slate-500 text-sm py-8 text-center">
+                  No hay agentes nuevos sin vincular.
+                </p>
+              )}
+              <div className="space-y-4">
+                {sinVincular.map((item) => (
+                  <SinVincularCard
+                    key={item.id}
+                    item={item}
+                    fichas={fichasLibres}
+                    onVincular={onVincular}
+                    onRechazar={(id) => onAccion('rechazar', id)}
+                    procesando={procesandoId === item.id}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+
+          {tab === 'detectadas' && (
+            <>
+              {cargandoDetectadas && <StudioLoading />}
+              {errorDetectadas && <StudioError message={errorDetectadas.message} />}
+              {!cargandoDetectadas && !errorDetectadas && pcsSinFicha.length === 0 && (
+                <p className="text-slate-500 text-sm py-8 text-center">
+                  Todas las PCs con agente tienen ficha de stock.
+                </p>
+              )}
+              {pcsSinFicha.length > 0 && (
+                <div className="overflow-x-auto bg-white border border-slate-200 rounded-lg">
+                  <table className="w-full text-sm">
+                    <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
+                      <tr>
+                        <th className="px-3 py-2 text-left">Hostname</th>
+                        <th className="px-3 py-2 text-left">Tipo</th>
+                        <th className="px-3 py-2 text-left">Usuario / responsable</th>
+                        <th className="px-3 py-2 text-left">Código actual</th>
+                        <th className="px-3 py-2" />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pcsSinFicha.map((pc) => (
+                        <DetectadaRow
+                          key={pc.uuid}
+                          pc={pc}
+                          onRegistrar={onRegistrar}
+                          procesando={procesandoId === pc.uuid}
+                        />
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </>
           )}
 

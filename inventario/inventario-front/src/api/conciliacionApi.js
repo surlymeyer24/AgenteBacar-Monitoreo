@@ -77,3 +77,31 @@ export async function reprocesarMatchingAdmin(uuid) {
     return res.json();
   });
 }
+
+async function errorDe(res, porDefecto) {
+  const texto = await res.text().catch(() => '');
+  try {
+    const json = JSON.parse(texto);
+    return new Error(json.error || json.message || porDefecto);
+  } catch {
+    return new Error(texto || porDefecto);
+  }
+}
+
+/** Vincula el agente de una sugerencia «Sin vincular» a la ficha PC/NB elegida. */
+export async function vincularConciliacion(id, codigo) {
+  const res = await apiFetch(`${CONCILIACIONES_URL}/${encodeURIComponent(id)}/vincular`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ codigo }),
+  });
+  if (!res.ok) throw await errorDe(res, `HTTP ${res.status}`);
+  return res.json();
+}
+
+/** Fichas PC/NB de stock_fichas activas y sin agente vinculado. */
+export async function fetchFichasPcSinAgente() {
+  const res = await apiFetch(`${API_ORIGIN}/api/stock/fichas-pc-sin-agente`);
+  if (!res.ok) throw await errorDe(res, `HTTP ${res.status}`);
+  return res.json();
+}

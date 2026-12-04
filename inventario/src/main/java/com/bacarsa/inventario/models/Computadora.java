@@ -216,10 +216,23 @@ public class Computadora {
     @Setter(onMethod_ = @Exclude)
     private String ubicacionStock;
 
+    /** Campo raíz {@code ficha_reemplazada_por}: uuid de la PC canónica tras «Unir» en conciliación. */
+    @Getter(onMethod_ = @Exclude)
+    @Setter(onMethod_ = @Exclude)
+    private String fichaReemplazadaPor;
+
     /** Campo raíz {@code tiene_agente}: se persiste la primera vez que el agente reporta. */
     @Getter(onMethod_ = @Exclude)
     @Setter(onMethod_ = @Exclude)
     private Boolean tieneAgente;
+
+    /**
+     * La PC tiene agente si {@code tiene_agente} es true o si el agente ya reportó alguna vez.
+     * Muchas PCs anteriores al campo {@code tiene_agente} lo tienen en null pero sí sincronizan.
+     */
+    public boolean reportoAgente() {
+        return Boolean.TRUE.equals(tieneAgente) || primerReporteAgenteAt != null || ultimaSincronizacion != null;
+    }
 
     /** Mapa {@code software_critico} que escribe el agente. */
     @Getter(onMethod_ = @Exclude)

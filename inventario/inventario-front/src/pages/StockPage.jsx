@@ -60,13 +60,13 @@ export default function StockPage() {
   const { items: tiposEquipoItems } = useCatalogo('tipos_equipo');
   const { items: condicionesItems } = useCatalogo('condiciones_equipo');
 
+  const { invalidarTodo } = useStockInvalidation();
+
   const editPcStock = useEditPcStock({
     tiposEquipoItems,
     condicionesItems,
     ubicCompItems,
   });
-
-  const { invalidarTodo } = useStockInvalidation();
 
   const [modalAltaOpen, setModalAltaOpen] = useState(false);
   const [modalEditarOpen, setModalEditarOpen] = useState(false);
@@ -77,13 +77,19 @@ export default function StockPage() {
   const [unidadSeleccionada, setUnidadSeleccionada] = useState(null);
   const [movimientoSeleccionado, setMovimientoSeleccionado] = useState(null);
 
-  const PC_TIPOS = ['desktop', 'notebook', 'computadora', 'pc'];
-  const esComputadora = (u) =>
-    u.coleccion === 'computadoras' || PC_TIPOS.includes((u.tipo || '').toLowerCase());
+  // El modal de PC edita el documento de computadoras: solo sirve si la unidad tiene una PC detrás.
+  // Una carga manual de PC (ficha sin computadoraRef) se edita con el modal genérico.
+  const esComputadora = (u) => u.coleccion === 'computadoras' || Boolean(u.computadoraRef);
 
   const handleEditar = (unidad) => {
     if (esComputadora(unidad)) {
-      editPcStock.handleOpenEditPc({ uuid: unidad.id || unidad.codigo });
+      editPcStock.handleOpenEditPc(
+        {
+          uuid: unidad.computadoraRef || unidad.id || unidad.codigo,
+          comentarios: unidad.comentarios ?? '',
+        },
+        { onSaved: invalidarTodo },
+      );
       return;
     }
     setUnidadSeleccionada(unidad);

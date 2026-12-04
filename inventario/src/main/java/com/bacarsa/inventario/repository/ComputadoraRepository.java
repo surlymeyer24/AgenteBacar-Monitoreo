@@ -467,7 +467,7 @@ public class ComputadoraRepository {
             if (pc == null) {
                 continue;
             }
-            if (Boolean.TRUE.equals(pc.getTieneAgente()) || pc.getUltimaSincronizacion() != null) {
+            if (pc.reportoAgente()) {
                 continue;
             }
             boolean deposito = Boolean.TRUE.equals(pc.getEnDeposito())
@@ -582,6 +582,7 @@ public class ComputadoraRepository {
             c.setAsignacionTipo(asigTipo);
         }
         c.setTieneAgente(doc.getBoolean("tiene_agente"));
+        c.setFichaReemplazadaPor(doc.getString("ficha_reemplazada_por"));
         c.setSoftwareCritico(mapaOnull(data.get("software_critico")));
         c.setWindowsUpdates(mapaOnull(data.get("windows_updates")));
 

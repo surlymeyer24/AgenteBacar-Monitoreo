@@ -52,8 +52,43 @@ class NormalizadorValoresStockTest {
         assertEquals("deposito", NormalizadorValoresStock.ubicacionCodigo("DEPOSITO"));
         assertEquals("deposito", NormalizadorValoresStock.ubicacionCodigo("Depósito"));
         assertEquals("deposito", NormalizadorValoresStock.ubicacionCodigo("deposito"));
-        assertEquals("Depósito Central", NormalizadorValoresStock.ubicacionCodigo("Depósito Central"));
-        assertEquals("Depósito Pañol", NormalizadorValoresStock.ubicacionCodigo("Depósito Pañol"));
+        assertEquals("deposito", NormalizadorValoresStock.ubicacionCodigo("Depósito Central"));
+        assertEquals("deposito", NormalizadorValoresStock.ubicacionCodigo("Depósito Pañol"));
         assertEquals("SISTEMAS", NormalizadorValoresStock.ubicacionCodigo("SISTEMAS"));
+    }
+
+    @Test
+    void estadoFicha_canonicos() {
+        assertEquals("EN_DEPOSITO", NormalizadorValoresStock.estadoFicha(null));
+        assertEquals("EN_DEPOSITO", NormalizadorValoresStock.estadoFicha("SIN_ASIGNAR"));
+        assertEquals("EN_DEPOSITO", NormalizadorValoresStock.estadoFicha("Sin Asignar"));
+        assertEquals("EN_DEPOSITO", NormalizadorValoresStock.estadoFicha("en_stock"));
+        assertEquals("EN_DEPOSITO", NormalizadorValoresStock.estadoFicha("DEVUELTA"));
+        assertEquals("ASIGNADA", NormalizadorValoresStock.estadoFicha("Asignada"));
+        assertEquals("ASIGNADA", NormalizadorValoresStock.estadoFicha("activo"));
+        assertEquals("BAJA", NormalizadorValoresStock.estadoFicha("Baja"));
+        assertEquals("REEMPLAZADA", NormalizadorValoresStock.estadoFicha("REEMPLAZADA"));
+    }
+
+    @Test
+    void condicionFicha_canonicos() {
+        assertEquals(null, NormalizadorValoresStock.condicionFicha(""));
+        assertEquals("USADO", NormalizadorValoresStock.condicionFicha("USADA"));
+        assertEquals("USADO", NormalizadorValoresStock.condicionFicha("Usado"));
+        assertEquals("NUEVO", NormalizadorValoresStock.condicionFicha("nueva"));
+        assertEquals("REACONDICIONADO", NormalizadorValoresStock.condicionFicha("REPARADA"));
+        assertEquals("PARA_REPUESTO", NormalizadorValoresStock.condicionFicha("para repuesto"));
+    }
+
+    @Test
+    void ubicacionFicha_unificaDepositos() {
+        assertEquals("deposito", NormalizadorValoresStock.ubicacionFicha(null));
+        assertEquals("deposito", NormalizadorValoresStock.ubicacionFicha("DEPOSITO"));
+        assertEquals("deposito", NormalizadorValoresStock.ubicacionFicha("Depósito Central"));
+        assertEquals("deposito", NormalizadorValoresStock.ubicacionFicha("Depósito Pañol"));
+        assertEquals("deposito", NormalizadorValoresStock.ubicacionFicha("Depósito Sistemas"));
+        assertEquals("deposito", NormalizadorValoresStock.ubicacionFicha("stock - usado"));
+        assertEquals("deposito", NormalizadorValoresStock.ubicacionFicha("stock"));
+        assertEquals("mezon_transportista", NormalizadorValoresStock.ubicacionFicha("MEZON_TRANSPORTISTA"));
     }
 }
