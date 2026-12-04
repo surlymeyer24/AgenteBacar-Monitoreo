@@ -20,7 +20,11 @@ import WriteGate from '../WriteGate';
 import { labelTipoStock } from '../../constants/tiposStock';
 import { useCatalogo } from '../../hooks/useCatalogo';
 import { labelUbicacion } from '../../constants/ubicaciones';
-import { formatearNombreEquipo } from '../../utils/stockListHelpers';
+import {
+  formatearNombreEquipo,
+  ORIGEN_ASIGNACION,
+  coincideOrigenAsignacion,
+} from '../../utils/stockListHelpers';
 
 const FILAS_POR_PAGINA = 25;
 
@@ -133,13 +137,14 @@ export default function AsignacionesTab({ asignaciones = [], onDevolver }) {
   const [busqueda, setBusqueda] = useState('');
   const [filtroEstado, setFiltroEstado] = useState('');
   const [filtroArea, setFiltroArea] = useState('');
+  const [filtroOrigen, setFiltroOrigen] = useState(ORIGEN_ASIGNACION.STOCK);
   const [pagina, setPagina] = useState(1);
   const [detalleItem, setDetalleItem] = useState(null);
   const { items: ubicCompItems } = useCatalogo('ubicaciones_computadora');
 
   const asignacionesVigentes = useMemo(
-    () => asignaciones.filter(esAsignacionVigente),
-    [asignaciones]
+    () => asignaciones.filter((m) => esAsignacionVigente(m) && coincideOrigenAsignacion(m, filtroOrigen)),
+    [asignaciones, filtroOrigen]
   );
 
   const conteosPorFamilia = useMemo(() => {
@@ -157,6 +162,7 @@ export default function AsignacionesTab({ asignaciones = [], onDevolver }) {
   const kpis = useMemo(() => {
     let entregasMes = 0, devolucionesMes = 0;
     asignaciones.forEach((m) => {
+      if (!coincideOrigenAsignacion(m, filtroOrigen)) return;
       const accion = (m.accion || '').toLowerCase();
       const fecha = m.fecha || m.fechaMovimiento || m.fechaHora;
       if (esDelMesActual(fecha)) {
@@ -165,7 +171,7 @@ export default function AsignacionesTab({ asignaciones = [], onDevolver }) {
       }
     });
     return { activas: asignacionesVigentes.length, entregasMes, devolucionesMes };
-  }, [asignaciones, asignacionesVigentes]);
+  }, [asignaciones, asignacionesVigentes, filtroOrigen]);
 
   const areasDisponibles = useMemo(() => {
     const set = new Set();
@@ -204,10 +210,13 @@ export default function AsignacionesTab({ asignaciones = [], onDevolver }) {
     setBusqueda('');
     setFiltroEstado('');
     setFiltroArea('');
+    setFiltroOrigen(ORIGEN_ASIGNACION.STOCK);
     setPagina(1);
   };
 
-  const hayFiltrosActivos = Boolean(busqueda || filtroEstado || filtroArea || categoriaActiva !== 'todas');
+  const hayFiltrosActivos = Boolean(
+    busqueda || filtroEstado || filtroArea || categoriaActiva !== 'todas' || filtroOrigen !== ORIGEN_ASIGNACION.STOCK
+  );
 
   return (
     <div className="space-y-4">
@@ -301,6 +310,20 @@ export default function AsignacionesTab({ asignaciones = [], onDevolver }) {
           <option value="activa">Activa</option>
           <option value="finalizada">Finalizada</option>
           <option value="pendiente">Pendiente</option>
+        </FilterBar.Select>
+
+        <FilterBar.Select
+          value={filtroOrigen}
+          onChange={(val) => {
+            setFiltroOrigen(val);
+            setFiltroArea('');
+            setPagina(1);
+          }}
+          widthClass="!w-[22%] max-w-[24%] min-w-[170px]"
+        >
+          <option value={ORIGEN_ASIGNACION.STOCK}>Origen: Desde stock</option>
+          <option value={ORIGEN_ASIGNACION.PREVIA}>Origen: Previas (Computadoras)</option>
+          <option value={ORIGEN_ASIGNACION.TODAS}>Origen: Todas</option>
         </FilterBar.Select>
 
         {areasDisponibles.length > 0 && (
