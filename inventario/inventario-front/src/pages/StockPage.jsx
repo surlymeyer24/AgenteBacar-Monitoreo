@@ -20,7 +20,7 @@ import { useCatalogo } from '../hooks/useCatalogo';
 import { useEditPcStock } from '../hooks/useEditPcStock';
 import { useStockInvalidation } from '../hooks/useStockInvalidation';
 import { editPcStockModalProps } from '../utils/editPcStockModalProps';
-import { esUnidadEnDeposito } from '../utils/stockListHelpers';
+import { esUnidadEnDeposito, origenAsignacion, ORIGEN_ASIGNACION } from '../utils/stockListHelpers';
 import { ModuleHeader, TabsCard } from '../components/layout';
 
 const TABS = [
@@ -127,6 +127,8 @@ export default function StockPage() {
 
   const countAsignaciones = useMemo(() => {
     return asignaciones.filter((m) => {
+      // El contador muestra lo asignado desde Stock; las previas (Computadoras) se ven con el filtro Origen.
+      if (origenAsignacion(m) !== ORIGEN_ASIGNACION.STOCK) return false;
       const estado = (m?.estado || '').trim().toLowerCase();
       if (estado !== 'activa' && estado !== 'activo' && estado !== 'pendiente' && estado !== 'asignado') {
         return false;

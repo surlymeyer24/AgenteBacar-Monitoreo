@@ -1,6 +1,8 @@
 package com.bacarsa.inventario.services;
 
 import com.bacarsa.inventario.dto.AsignarUnidadStockDTO;
+import com.bacarsa.inventario.dto.MovimientoStockDTO;
+import com.bacarsa.inventario.models.MovimientoStock;
 import com.bacarsa.inventario.models.StockFicha;
 import com.bacarsa.inventario.repository.AccessPointRepository;
 import com.bacarsa.inventario.repository.CelularRepository;
@@ -19,6 +21,7 @@ import org.mockito.quality.Strictness;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
@@ -80,5 +83,35 @@ class StockAsignacionesFuenteFichasTest {
 
         assertThrows(Exception.class, () -> service.asignar("PC-12", aPersona(), "admin"));
         verify(movimientos, never()).update(anyString(), eq(Map.of("estado", "Activa")));
+    }
+
+    @Test
+    void listar_marcaOrigenStockSoloSiHayAsignacionActivaEnStock() throws Exception {
+        StockFicha desdeStock = StockFicha.builder().codigoInterno("NB-3").tipo("NOTEBOOK").estado("ASIGNADA")
+                .responsableNombre("Ana").build();
+        StockFicha previa = StockFicha.builder().codigoInterno("PC-20").tipo("DESKTOP").estado("ASIGNADA")
+                .responsableNombre("Beto").build();
+        StockFicha devueltaAntes = StockFicha.builder().codigoInterno("PC-21").tipo("DESKTOP").estado("ASIGNADA")
+                .responsableNombre("Caro").build();
+        when(fichas.findAll()).thenReturn(List.of(desdeStock, previa, devueltaAntes));
+
+        MovimientoStock activa = new MovimientoStock();
+        activa.setFichaCodigo("nb-3");
+        activa.setAccion("Asignación");
+        activa.setEstado("Activa");
+        activa.setTipoMovimiento("ASIGNACION");
+        MovimientoStock finalizada = new MovimientoStock();
+        finalizada.setCodigo("PC-21");
+        finalizada.setAccion("Asignación");
+        finalizada.setEstado("Finalizada");
+        finalizada.setTipoMovimiento("ASIGNACION");
+        when(movimientos.findAll()).thenReturn(List.of(activa, finalizada));
+
+        Map<String, String> origen = new java.util.HashMap<>();
+        for (MovimientoStockDTO dto : service.listar()) {
+            origen.put(dto.getCodigo(), dto.getOrigen());
+        }
+
+        assertEquals(Map.of("NB-3", "STOCK", "PC-20", "PREVIA", "PC-21", "PREVIA"), origen);
     }
 }
