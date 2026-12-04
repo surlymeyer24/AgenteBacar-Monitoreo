@@ -143,3 +143,17 @@ export async function registrarPcEnStock(uuid, estado) {
   }
   return res.json();
 }
+
+/** La PC detectada es un registro viejo de la máquina que ya tiene la ficha `codigo` (no copia datos). */
+export async function marcarRegistroViejo(uuid, codigo) {
+  const res = await apiFetch(`${API_ORIGIN}/api/stock/pcs/${encodeURIComponent(uuid)}/registro-viejo`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ codigo }),
+  });
+  if (!res.ok) {
+    const errorText = await res.text();
+    throw new Error(mensajeErrorApi(errorText, `Error ${res.status}: no se pudo marcar el registro viejo`));
+  }
+  return res.json();
+}

@@ -80,6 +80,17 @@ public class MatchingIdentidadService {
         // 1) Doc exacto por uuid del payload
         if (uuidPayload != null) {
             Computadora exacta = computadoraRepository.findByUuid(uuidPayload);
+            // Registro marcado como reemplazado («Unir» o «Registro viejo de…»): el reporte va a la PC canónica.
+            if (exacta != null && exacta.getFichaReemplazadaPor() != null && !exacta.getFichaReemplazadaPor().isBlank()
+                    && !exacta.getFichaReemplazadaPor().equals(uuidPayload)) {
+                Computadora canonica = computadoraRepository.findByUuid(exacta.getFichaReemplazadaPor());
+                if (canonica != null) {
+                    log.info("match decision=ACTUALIZAR_EXISTENTE via=reemplazada uuid={} canonica={}",
+                            uuidPayload, canonica.getUuid());
+                    return new ResolucionIdentidad(Decision.ACTUALIZAR_EXISTENTE, canonica.getUuid(), id,
+                            List.of(canonica), List.of(), "uuid reemplazado por " + canonica.getUuid());
+                }
+            }
             if (exacta != null) {
                 log.info("match decision=ACTUALIZAR_EXISTENTE via=uuid_doc uuid={}", uuidPayload);
                 return new ResolucionIdentidad(Decision.ACTUALIZAR_EXISTENTE, uuidPayload, id,
@@ -159,6 +170,19 @@ public class MatchingIdentidadService {
                         debiles.add(c);
                     }
                 }
+            }
+        }
+
+        // 5) Id fuerte nuevo pero ya hay otra PC con el mismo hostname (p. ej. registro de un agente viejo
+        // sin ids de hardware): no se une solo, se pide confirmación «¿Unir a…?».
+        if (id.fuerte() && id.hostname() != null) {
+            Computadora porHost = computadoraRepository.findByHostname(id.hostname());
+            if (porHost != null && porHost.getUuid() != null && !porHost.getUuid().equals(uuidPayload)
+                    && (porHost.getFichaReemplazadaPor() == null || porHost.getFichaReemplazadaPor().isBlank())) {
+                log.warn("match decision=CONFLICTO via=hostname_con_otro_id hostname={} candidato={}",
+                        id.hostname(), porHost.getUuid());
+                return new ResolucionIdentidad(Decision.CONFLICTO, uuidPayload, id, List.of(porHost), List.of(),
+                        "Mismo hostname que otra PC con distinto id de hardware — confirmar ¿Unir a…?");
             }
         }
 

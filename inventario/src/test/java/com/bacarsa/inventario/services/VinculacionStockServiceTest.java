@@ -23,6 +23,7 @@ import org.mockito.quality.Strictness;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import com.bacarsa.inventario.models.MovimientoStock;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -291,5 +292,50 @@ class VinculacionStockServiceTest {
         List<String> libres = service.fichasPcSinAgente().stream().map(f -> f.getCodigo()).toList();
 
         assertEquals(List.of("PC-4"), libres);
+    }
+
+    // ---------------------------------------------------------------- registro viejo
+
+    private static StockFicha fichaNbAsignada(String codigo, String ref) {
+        return StockFicha.builder().codigoInterno(codigo).tipo("NOTEBOOK")
+                .estado(NormalizadorValoresStock.ESTADO_ASIGNADA)
+                .computadoraRef(ref).refOrigen("computadoras/" + ref).cantidad(1).build();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void registroViejo_marcaReemplazadaPorLaPcDeLaFichaYDejaMovimiento() throws Exception {
+        when(computadoras.findByUuid("MARIANO-CASTIL")).thenReturn(pc("MARIANO-CASTIL", "MARIANO-CASTIL", null));
+        when(computadoras.findByUuid("ag-nb10")).thenReturn(pc("ag-nb10", "PLABOMAGININ", true));
+        when(fichas.findAll()).thenReturn(List.of(fichaNbAsignada("NB-10", "ag-nb10")));
+        when(fichas.findById("NB-10")).thenReturn(fichaNbAsignada("NB-10", "ag-nb10"));
+
+        service.marcarRegistroViejo("MARIANO-CASTIL", "NB-10", "admin");
+
+        ArgumentCaptor<Map<String, Object>> cap = ArgumentCaptor.forClass(Map.class);
+        verify(computadoras).mergeUpdates(eq("MARIANO-CASTIL"), cap.capture());
+        assertEquals("ag-nb10", cap.getValue().get("ficha_reemplazada_por"));
+        assertEquals("NB-10", cap.getValue().get("reemplazada_por_codigo"));
+        assertEquals("Registro viejo de NB-10 (PLABOMAGININ)", cap.getValue().get("reemplazada_motivo"));
+        assertEquals(false, cap.getValue().get("en_deposito"));
+        verify(computadoras, never()).mergeUpdates(eq("ag-nb10"), anyMap());
+
+        ArgumentCaptor<MovimientoStock> mov = ArgumentCaptor.forClass(MovimientoStock.class);
+        verify(movimientos).save(mov.capture());
+        assertEquals("NB-10", mov.getValue().getFichaCodigo());
+        assertEquals("UNIFICACION", mov.getValue().getTipoMovimiento());
+        assertEquals("MARIANO-CASTIL", mov.getValue().getComputadoraUuid());
+    }
+
+    @Test
+    void registroViejo_rechazaSiLaPcYaTieneFichaOLaFichaNoTienePc() throws Exception {
+        when(computadoras.findByUuid("ag-1")).thenReturn(pc("ag-1", "HOST-1", true));
+        when(fichas.findAll()).thenReturn(List.of(fichaNbAsignada("NB-1", "ag-1")));
+        assertThrows(ApiConflictException.class, () -> service.marcarRegistroViejo("ag-1", "NB-1", "admin"));
+
+        when(computadoras.findByUuid("viejo")).thenReturn(pc("viejo", "VIEJO", null));
+        when(fichas.findById("PC-5")).thenReturn(fichaPc("PC-5", null, "perifericos_manuales/m1"));
+        assertThrows(ApiConflictException.class, () -> service.marcarRegistroViejo("viejo", "PC-5", "admin"));
+        verify(computadoras, never()).mergeUpdates(anyString(), anyMap());
     }
 }

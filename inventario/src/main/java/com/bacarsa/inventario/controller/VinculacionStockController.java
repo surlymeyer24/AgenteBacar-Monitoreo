@@ -78,6 +78,19 @@ public class VinculacionStockController {
                 estado != null ? String.valueOf(estado) : null, usuario(request)));
     }
 
+    /** La PC detectada es un registro viejo de la máquina de la ficha {@code codigo}. */
+    @PostMapping("/api/stock/pcs/{uuid}/registro-viejo")
+    public ResponseEntity<?> marcarRegistroViejo(@PathVariable String uuid,
+            @RequestBody(required = false) Map<String, Object> body,
+            HttpServletRequest request) throws ExecutionException, InterruptedException {
+        if (!esAdmin(request)) {
+            return prohibido();
+        }
+        Object codigo = body != null ? body.get("codigo") : null;
+        return ResponseEntity.ok(vinculacionStockService.marcarRegistroViejo(uuid,
+                codigo != null ? String.valueOf(codigo) : null, usuario(request)));
+    }
+
     private static boolean esAdmin(HttpServletRequest request) {
         return "ADMINISTRADOR".equals(request.getAttribute("rol"));
     }

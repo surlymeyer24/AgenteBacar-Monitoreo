@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -10,13 +10,14 @@ import {
   vincularConciliacion,
   fetchFichasPcSinAgente,
 } from '../api/conciliacionApi';
-import { fetchPcsSinFicha, registrarPcEnStock } from '../api/stockApi';
+import { fetchPcsSinFicha, registrarPcEnStock, marcarRegistroViejo } from '../api/stockApi';
+import { useStockUnidades } from '../hooks/useQueries';
 import {
   StudioLoading,
   StudioError,
 } from '../components/studio/StudioUi';
 import { ModuleHeader, TabsCard } from '../components/layout';
-import { GitCompare, Monitor, Package, Check, X, Clock, Link2, PlusCircle } from 'lucide-react';
+import { GitCompare, Monitor, Package, Check, X, Clock, Link2, PlusCircle, History } from 'lucide-react';
 
 const SCORE_BADGE = (score) => {
   if (score >= 70) return 'bg-emerald-100 text-emerald-800 border-emerald-200';
@@ -172,8 +173,19 @@ function SinVincularCard({ item, fichas, onVincular, onRechazar, procesando }) {
   );
 }
 
-function DetectadaRow({ pc, onRegistrar, procesando }) {
+/** Fichas PC/NB activas con una PC detrás: candidatas para «Registro viejo de…». */
+function esFichaPcConPc(u) {
+  if (!u?.computadoraRef) return false;
+  const estado = (u.estadoDeposito || '').toUpperCase();
+  if (estado.includes('BAJA') || estado.includes('REEMPLAZ')) return false;
+  const tipo = (u.tipo || '').toLowerCase();
+  return ['desktop', 'notebook', 'pc', 'laptop', 'computadora'].includes(tipo) || /^(PC|NB)-\d+$/i.test(u.codigo || '');
+}
+
+function DetectadaRow({ pc, fichasConPc, onRegistrar, onRegistroViejo, procesando }) {
   const [estado, setEstado] = useState('ASIGNADA');
+  const [codigoViejo, setCodigoViejo] = useState('');
+  const opciones = fichasConPc.filter((f) => f.computadoraRef !== pc.uuid);
   return (
     <tr className="border-t border-slate-100">
       <td className="px-3 py-2">
@@ -202,6 +214,30 @@ function DetectadaRow({ pc, onRegistrar, procesando }) {
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-50"
           >
             <PlusCircle className="w-3.5 h-3.5" /> Dar código
+          </button>
+        </div>
+        <div className="flex items-center gap-2 justify-end mt-1.5">
+          <select
+            value={codigoViejo}
+            onChange={(e) => setCodigoViejo(e.target.value)}
+            disabled={procesando}
+            title="Esta PC es un registro anterior de una máquina que ya tiene ficha"
+            className="border border-slate-300 rounded-lg px-2 py-1 text-xs max-w-[260px]"
+          >
+            <option value="">Registro viejo de…</option>
+            {opciones.map((f) => (
+              <option key={f.codigo} value={f.codigo}>
+                {[f.codigo, f.hostname, f.responsableNombre].filter(Boolean).join(' · ')}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            disabled={procesando || !codigoViejo}
+            onClick={() => onRegistroViejo(pc, codigoViejo)}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold disabled:opacity-50"
+          >
+            <History className="w-3.5 h-3.5" /> Unificar
           </button>
         </div>
       </td>
@@ -238,6 +274,8 @@ export default function ConciliacionesList() {
     queryFn: fetchPcsSinFicha,
     enabled: tab === 'detectadas',
   });
+  const { data: unidadesStock = [] } = useStockUnidades({ enabled: tab === 'detectadas' });
+  const fichasConPc = useMemo(() => unidadesStock.filter(esFichaPcConPc), [unidadesStock]);
 
   async function invalidarTodo() {
     await Promise.all([
@@ -270,6 +308,21 @@ export default function ConciliacionesList() {
       await invalidarTodo();
     } catch (e) {
       setErrorAccion(e.message || 'No se pudo registrar la PC');
+    } finally {
+      setProcesandoId(null);
+    }
+  }
+
+  async function onRegistroViejo(pc, codigo) {
+    const nombre = pc.hostname || pc.uuid;
+    if (!window.confirm(`¿Marcar ${nombre} como registro viejo de ${codigo}? No se copia ningún dato: ${nombre} sale de esta lista y queda enlazada a la PC de ${codigo}.`)) return;
+    setProcesandoId(pc.uuid);
+    setErrorAccion(null);
+    try {
+      await marcarRegistroViejo(pc.uuid, codigo);
+      await invalidarTodo();
+    } catch (e) {
+      setErrorAccion(e.message || 'No se pudo marcar el registro viejo');
     } finally {
       setProcesandoId(null);
     }
@@ -413,7 +466,9 @@ export default function ConciliacionesList() {
                         <DetectadaRow
                           key={pc.uuid}
                           pc={pc}
+                          fichasConPc={fichasConPc}
                           onRegistrar={onRegistrar}
+                          onRegistroViejo={onRegistroViejo}
                           procesando={procesandoId === pc.uuid}
                         />
                       ))}
