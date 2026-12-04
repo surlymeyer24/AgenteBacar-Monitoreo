@@ -33,8 +33,11 @@ import com.google.cloud.Timestamp;
 
 /**
  * Migra el stock a {@code stock_fichas} (única fuente de verdad, plan 2026-12-03).
- * Lee las colecciones vivas (nunca stock_computadoras). No modifica las colecciones de origen:
- * solo crea fichas y agrega ficha_codigo a movimientos_stock. Con dryRun=true no escribe nada.
+ * Lee las colecciones vivas (nunca stock_computadoras). En la corrida real crea fichas, agrega
+ * ficha_codigo a movimientos_stock y, solo para PCs sin código válido, escribe en
+ * computadoras.codigo_interno el código que quedó en la ficha (así un reingreso no le cambia el
+ * código). Con dryRun=true no escribe nada. Es re-ejecutable: una unidad que ya tiene ficha
+ * (por ref_origen) conserva su código.
  */
 @Service
 public class MigracionStockFichasService {
@@ -62,7 +65,21 @@ public class MigracionStockFichasService {
     }
 
     /** Unidad candidata a ficha, con el código que traía (o null si hay que generarlo). */
-    private record Candidata(String coleccion, String id, String codigoOriginal, String prefijo, StockFicha ficha) {
+    private record Candidata(String coleccion, String id, String codigoOriginal, String prefijo, StockFicha ficha,
+            boolean codigoSinPersistir) {
+        Candidata(String coleccion, String id, String codigoOriginal, String prefijo, StockFicha ficha) {
+            this(coleccion, id, codigoOriginal, prefijo, ficha, false);
+        }
+    }
+
+    /** Código válido de la unidad o, si no tiene, el de la ficha que ya existe para su ref_origen. */
+    private static String codigoDe(Candidata c, Map<String, String> codigoPorRef) {
+        String cod = codigoValido(c.codigoOriginal());
+        if (cod != null) {
+            return cod;
+        }
+        String previo = codigoPorRef.get(c.coleccion() + "/" + c.id());
+        return codigoValido(previo);
     }
 
     public MigracionStockFichasResultDTO migrar(boolean sobrescribir, boolean dryRun)
@@ -78,11 +95,28 @@ public class MigracionStockFichasService {
             }
         }
 
+        // Fichas que ya existen (solo lectura, también en dry-run): para reutilizar códigos y no pisar.
+        Map<String, StockFicha> fichaPorCodigo = new HashMap<>();
+        Map<String, String> codigoPorRef = new HashMap<>();
+        for (StockFicha f : nn(stockFichaRepository.findAll())) {
+            if (f == null || f.getCodigoInterno() == null) continue;
+            fichaPorCodigo.put(f.getCodigoInterno().trim().toUpperCase(Locale.ROOT), f);
+            if (noVacio(f.getRefOrigen()) && !NormalizadorValoresStock.ESTADO_REEMPLAZADA.equals(f.getEstado())) {
+                codigoPorRef.put(f.getRefOrigen(), f.getCodigoInterno().trim());
+            }
+        }
+
         List<Candidata> candidatas = new ArrayList<>();
+        // Código válido del fantasma (doc de perifericos_manuales con id = uuid de PC): suele ser el impreso.
+        Map<String, String> codigoFantasma = new HashMap<>();
         for (PerifericoManual p : nn(perifericoManualRepository.findAll())) {
             if (p == null || p.getId() == null) continue;
             if (uuidsPc.contains(p.getId())) {
                 omitir(r, ColeccionesStock.PERIFERICOS_MANUALES, p.getId(), p.getCodigoInterno(), "fantasma_backfill");
+                String cf = codigoValido(p.getCodigoInterno());
+                if (cf != null) {
+                    codigoFantasma.put(p.getId(), cf);
+                }
                 continue;
             }
             // marcarAbsorbidoPorAgente deja estadoActual "Reemplazada" (el modelo no mapea "absorbido").
@@ -94,22 +128,39 @@ public class MigracionStockFichasService {
         }
         for (Celular c : nn(celularRepository.findAll())) {
             if (c == null || c.getId() == null) continue;
-            candidatas.add(desdeCelular(c));
+            candidatas.add(desdeCelular(c, r));
         }
         for (Computadora pc : pcs) {
             if (pc == null || pc.getUuid() == null) continue;
+            if (noVacio(pc.getFichaReemplazadaPor())) {
+                // Unida a otra PC por conciliación: la ficha es la de la PC canónica.
+                omitir(r, ColeccionesStock.COMPUTADORAS, pc.getUuid(), pc.getCodigoInterno(), "reemplazada");
+                continue;
+            }
+            boolean fantasmaUsado = false;
+            if (codigoValido(pc.getCodigoInterno()) == null && codigoFantasma.containsKey(pc.getUuid())) {
+                pc.setCodigoInterno(codigoFantasma.get(pc.getUuid()));
+                fantasmaUsado = true;
+                anotar(r, ColeccionesStock.COMPUTADORAS, pc.getUuid(),
+                        "usa el código del fantasma " + codigoFantasma.get(pc.getUuid()));
+            }
             if (!pcEntraEnStock(pc)) {
                 omitir(r, ColeccionesStock.COMPUTADORAS, pc.getUuid(), pc.getCodigoInterno(), "detectada_sin_ingresar");
                 continue;
             }
-            candidatas.add(desdeComputadora(pc, r));
+            candidatas.add(desdeComputadora(pc, r, fantasmaUsado));
         }
 
         // Colisiones: un mismo código en más de una unidad → no se escribe ninguna.
         Map<String, List<Candidata>> porCodigo = new LinkedHashMap<>();
         Map<String, Integer> maxPorPrefijo = new HashMap<>();
+        for (String cod : fichaPorCodigo.keySet()) {
+            if (codigoValido(cod) != null) {
+                acumularMax(maxPorPrefijo, cod);
+            }
+        }
         for (Candidata c : candidatas) {
-            String cod = codigoValido(c.codigoOriginal());
+            String cod = codigoDe(c, codigoPorRef);
             if (cod != null) {
                 porCodigo.computeIfAbsent(cod, k -> new ArrayList<>()).add(c);
                 acumularMax(maxPorPrefijo, cod);
@@ -126,15 +177,28 @@ public class MigracionStockFichasService {
         }
 
         Timestamp ahora = Timestamp.now();
+        List<String[]> pcsACodificar = new ArrayList<>();
         for (Candidata c : candidatas) {
-            String codigo = codigoValido(c.codigoOriginal());
+            String codigo = codigoDe(c, codigoPorRef);
             if (codigo != null && colisionados.contains(codigo)) {
                 omitir(r, c.coleccion(), c.id(), codigo, "colision");
                 continue;
             }
             if (codigo == null) {
                 codigo = siguiente(maxPorPrefijo, c.prefijo());
-                r.getCodigosGenerados().add(c.coleccion() + "/" + c.id() + " → " + codigo);
+                r.getCodigosGenerados().add(c.coleccion() + "/" + c.id() + " → " + codigo
+                        + (noVacio(c.codigoOriginal()) ? " (tenía \"" + c.codigoOriginal().trim() + "\")" : ""));
+            }
+            String ref = c.coleccion() + "/" + c.id();
+            StockFicha existente = fichaPorCodigo.get(codigo.toUpperCase(Locale.ROOT));
+            if (existente != null && noVacio(existente.getRefOrigen()) && !ref.equals(existente.getRefOrigen())) {
+                // El código ya es de otra unidad: no se pisa aunque sobrescribir=true.
+                omitir(r, c.coleccion(), c.id(), codigo, "codigo_ocupado");
+                continue;
+            }
+            if (existente != null && !sobrescribir) {
+                omitir(r, c.coleccion(), c.id(), codigo, "ya_existe");
+                continue;
             }
             StockFicha ficha = c.ficha();
             ficha.setCodigoInterno(codigo);
@@ -145,21 +209,22 @@ public class MigracionStockFichasService {
             sumar(r.getTotalesPorEstado(), ficha.getEstado());
             sumar(r.getTotalesPorUbicacion(), ficha.getUbicacion());
 
+            // PC cuyo código no está en computadoras (generado, tomado de una ficha previa o del fantasma).
+            boolean pcSinCodigo = ColeccionesStock.COMPUTADORAS.equals(c.coleccion())
+                    && (codigoValido(c.codigoOriginal()) == null || c.codigoSinPersistir());
             if (dryRun) {
                 r.setFichasCreadas(r.getFichasCreadas() + 1);
                 continue;
             }
             try {
-                StockFicha existente = stockFichaRepository.findById(codigo);
-                if (existente != null && !sobrescribir) {
-                    omitir(r, c.coleccion(), c.id(), codigo, "ya_existe");
-                    continue;
-                }
                 if (existente != null && existente.getCreatedAt() != null) {
                     ficha.setCreatedAt(existente.getCreatedAt());
                 }
                 stockFichaRepository.save(ficha);
                 r.setFichasCreadas(r.getFichasCreadas() + 1);
+                if (pcSinCodigo) {
+                    pcsACodificar.add(new String[] {c.id(), codigo});
+                }
             } catch (Exception ex) {
                 if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
                 String err = "Error al migrar ficha codigo=" + codigo + ": " + ex.getMessage();
@@ -169,6 +234,18 @@ public class MigracionStockFichasService {
         }
 
         if (!dryRun) {
+            for (String[] pc : pcsACodificar) {
+                try {
+                    computadoraRepository.mergeUpdates(pc[0], Map.of("codigo_interno", pc[1]));
+                    anotar(r, ColeccionesStock.COMPUTADORAS, pc[0], "codigo_interno escrito: " + pc[1]);
+                } catch (Exception ex) {
+                    if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
+                    String err = "Ficha " + pc[1] + " creada pero no se pudo escribir codigo_interno en computadoras/"
+                            + pc[0] + ": " + ex.getMessage();
+                    log.error(err, ex);
+                    r.getErrores().add(err);
+                }
+            }
             vincularMovimientos(r);
         }
 
@@ -224,7 +301,7 @@ public class MigracionStockFichasService {
                 prefijoDe(lectura, "OTR"), f);
     }
 
-    private Candidata desdeCelular(Celular c) {
+    private Candidata desdeCelular(Celular c, MigracionStockFichasResultDTO r) {
         FichaLectura lectura = ProyeccionStock.desdeCelular(c);
         String estado = NormalizadorValoresStock.estadoFicha(c.getEstado());
         StockFicha f = base(lectura, estado)
@@ -238,6 +315,8 @@ public class MigracionStockFichasService {
                 f.setResponsableNombre(c.getResponsable().trim());
             } else if (noVacio(c.getArea())) {
                 f.setAsignacionTipo("AREA");
+            } else {
+                anotar(r, ColeccionesStock.CELULARES, c.getId(), "asignada_sin_responsable");
             }
             if (noVacio(c.getArea())) {
                 f.setArea(NormalizadorValoresStock.ubicacionFicha(c.getArea()));
@@ -249,12 +328,14 @@ public class MigracionStockFichasService {
         return new Candidata(ColeccionesStock.CELULARES, c.getId(), c.getCodigoInterno(), "CEL", f);
     }
 
-    private Candidata desdeComputadora(Computadora pc, MigracionStockFichasResultDTO r) {
+    private Candidata desdeComputadora(Computadora pc, MigracionStockFichasResultDTO r, boolean codigoDesdeFantasma) {
         FichaLectura lectura = ProyeccionStock.desdeComputadora(pc);
         String estadoRaw = pc.getEstadoActual() != null ? pc.getEstadoActual().getNombre() : null;
-        String estado = Boolean.TRUE.equals(pc.getEnDeposito())
-                ? NormalizadorValoresStock.ESTADO_EN_DEPOSITO
-                : NormalizadorValoresStock.estadoFicha(estadoRaw);
+        // en_deposito solo decide entre "en depósito" y "asignada": nunca pisa Baja, Mantenimiento ni Reemplazada.
+        String estado = NormalizadorValoresStock.estadoFicha(estadoRaw);
+        if (Boolean.TRUE.equals(pc.getEnDeposito()) && NormalizadorValoresStock.ESTADO_ASIGNADA.equals(estado)) {
+            estado = NormalizadorValoresStock.ESTADO_EN_DEPOSITO;
+        }
         StockFicha f = base(lectura, estado)
                 .computadoraRef(pc.getUuid())
                 .condicion(NormalizadorValoresStock.condicionFicha(pc.getCondicion()))
@@ -285,7 +366,8 @@ public class MigracionStockFichasService {
         }
         String prefijo = lectura.getPrefijo() != null ? lectura.getPrefijo() : CodigoStockPc.prefijo(
                 pc.getTipoEquipo() != null ? pc.getTipoEquipo().getTipo() : null);
-        return new Candidata(ColeccionesStock.COMPUTADORAS, pc.getUuid(), pc.getCodigoInterno(), prefijo, f);
+        return new Candidata(ColeccionesStock.COMPUTADORAS, pc.getUuid(), pc.getCodigoInterno(), prefijo, f,
+                codigoDesdeFantasma);
     }
 
     /** PCs que pasan a ficha: con código válido, alta desde stock o en depósito. El resto va a la bandeja. */

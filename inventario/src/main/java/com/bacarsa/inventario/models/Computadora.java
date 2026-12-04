@@ -216,6 +216,11 @@ public class Computadora {
     @Setter(onMethod_ = @Exclude)
     private String ubicacionStock;
 
+    /** Campo raíz {@code ficha_reemplazada_por}: uuid de la PC canónica tras «Unir» en conciliación. */
+    @Getter(onMethod_ = @Exclude)
+    @Setter(onMethod_ = @Exclude)
+    private String fichaReemplazadaPor;
+
     /** Campo raíz {@code tiene_agente}: se persiste la primera vez que el agente reporta. */
     @Getter(onMethod_ = @Exclude)
     @Setter(onMethod_ = @Exclude)

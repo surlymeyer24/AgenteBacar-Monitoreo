@@ -582,6 +582,7 @@ public class ComputadoraRepository {
             c.setAsignacionTipo(asigTipo);
         }
         c.setTieneAgente(doc.getBoolean("tiene_agente"));
+        c.setFichaReemplazadaPor(doc.getString("ficha_reemplazada_por"));
         c.setSoftwareCritico(mapaOnull(data.get("software_critico")));
         c.setWindowsUpdates(mapaOnull(data.get("windows_updates")));
 

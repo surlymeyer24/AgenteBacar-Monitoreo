@@ -239,6 +239,10 @@ public class StockAsignacionesService {
                     }
                 } catch (Exception exFicha) {
                     log.error("Stock Asignaciones: error al actualizar ficha de stock {}", codigo, exFicha);
+                    if (usaFichas()) {
+                        // La ficha es la fuente de verdad: el movimiento queda Pendiente y se informa el error.
+                        throw exFicha;
+                    }
                 }
             }
 
@@ -383,6 +387,9 @@ public class StockAsignacionesService {
                 }
             } catch (Exception exFicha) {
                 log.error("Stock Asignaciones: error al devolver en stock_fichas {}", devCodigo, exFicha);
+                if (usaFichas()) {
+                    throw exFicha;
+                }
             }
         }
 
@@ -653,6 +660,18 @@ public class StockAsignacionesService {
     private FichaLectura buscarFicha(String codigo) {
         String codigoLimpio = codigo.trim();
         List<FichaLectura> lecturas = stockUnidadesService.leerFichas();
+        // Con fuente=fichas manda el ref_origen de la ficha: un periférico absorbido puede conservar
+        // el mismo codigo_interno que la PC a la que se vinculó.
+        if (usaFichas()) {
+            StockFicha porCodigo = buscarFichaStock(codigoLimpio);
+            if (porCodigo != null && porCodigo.getRefOrigen() != null) {
+                for (FichaLectura ficha : lecturas) {
+                    if (porCodigo.getRefOrigen().equals(ficha.getColeccion() + "/" + ficha.getId())) {
+                        return ficha;
+                    }
+                }
+            }
+        }
         for (FichaLectura ficha : lecturas) {
             if (codigoLimpio.equalsIgnoreCase(ficha.getCodigoInterno())
                     || codigoLimpio.equalsIgnoreCase(ficha.getId())) {

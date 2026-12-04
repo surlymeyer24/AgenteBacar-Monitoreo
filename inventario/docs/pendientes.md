@@ -1,7 +1,7 @@
 # Pendientes — CyberWatch / MiniAgente-Inventario
 
 Documento de seguimiento de funcionalidades pendientes.  
-Última actualización: 2026-07-07.
+Última actualización: 2026-12-04.
 
 ---
 
@@ -392,22 +392,22 @@ Fuentes: `docs/auditorias/2026-11-27-auditoria.md` (los IDs remiten a ese inform
 
 ### Bloqueantes / decisiones (2026-11-27)
 
-- [ ] **Mergear `feature/computadoras-reasignar-desde-deposito`** (`0421376`, `f61fe6b`). Ya corrige el render de `SIN_ASIGNAR`/`EN_DEPOSITO` en `DepositoTab.jsx` y la asignación de PC desde depósito, pero no está en `main` ni en la rama actual. Es precondición del plan fix-stock.
-- [ ] **Decidir "Depósito Central" / "Depósito Pañol":** ¿son ítems reales del catálogo `ubicaciones_stock` o se unifican en `deposito`? No están en ningún seed. Revisar `catalogo_items` en el emulador con un export de prod.
-- [ ] **Decidir la fuente de verdad del stock:** `stock_fichas` contra la proyección legacy. Hoy el listado cambia de modo si `stock_fichas` tiene al menos 1 documento (`StockUnidadesService.listar`).
+- [x] **Mergear `feature/computadoras-reasignar-desde-deposito`**: ya está en `main` (PR #9/#10). Verificado el 2026-12-03.
+- [x] **"Depósito Central" / "Depósito Pañol"**: decidido el 2026-12-03, se unifican en `deposito` (`NormalizadorValoresStock.ubicacionFicha`).
+- [x] **Fuente de verdad del stock**: decidido el 2026-12-03, es `stock_fichas`. El cambio de modo ahora lo controla el flag `app.stock.fuente=legacy|fichas`, no la cantidad de documentos. Plan `docs/planes/2026-12-03-stock-fichas-fuente-de-verdad.md`.
 - [ ] **Línea base de tests rota (2026-11-27):** `StockProyeccionTest:42` (espera condición `usado`) y `StockUnidadesServiceTest:78` (espera `NUEVO`) fallan en `feature/computadoras-matching-placa-bios`. Hay que definir la expectativa correcta (ver la pregunta 3 del plan).
 
 ### Seguridad (2026-11-27), prioridad máxima
 
 - [ ] **I-C1 Contraseñas de NVR y cámaras descifradas en `GET /api/nvrs` y `/api/camaras`.** Cualquier usuario autenticado puede leerlas, porque el rol por defecto es VISUALIZADOR y existe el auto-registro. Archivos: `NvrService.aDto`, `CamaraService.aDto`, `RoleAuthorizationFilter`.
 - [ ] **I-C2 Clave AES con valor por defecto commiteado** (`application.properties:46`, `CredencialCryptoService:35`). Quitar el default, rotar la clave y re-cifrar.
-- [ ] **A8 Reglas: `stock_fichas` y `movimientos_stock` escribibles y borrables por USUARIO desde el cliente** (`firestore.rules:191-199`). Pasar a `write: if false`.
+- [x] **A8 Reglas de `stock_fichas` y `movimientos_stock`**: ahora tienen `write: if false` (PR3 `7e761c5`, 2026-12-03). **Falta deployar las reglas.**
 - [ ] **M6/M7 Lecturas abiertas a cualquier autenticado** (`computadoras`, `logs_*`, `tareas`). Verificar si la function `validarDominioCorporativo` está desplegada: no figura en `firebase.json`.
 
 ### Stock, no incluido en el plan (2026-11-27)
 
-- [ ] **C2 (resto)** `StockAsignacionesService` escribe valores que no existen en el enum `Ubicacion` dentro de `computadoras.ubicacion`: `"DEPOSITO"` al devolver (`:277`) y el área del catálogo al asignar (`:174,179`). Hoy `toObject` falla y la PC se lee casi vacía. Pertenece a la zona del PR #9/#10 de depósito, así que hay que coordinarlo. Además: script de saneo con dry-run para los documentos ya afectados.
-- [ ] **A6** `StockAbmService.siguienteCodigo` puede generar códigos duplicados: si `stock_fichas` tiene códigos del mismo prefijo, ignora los de la fuente legacy.
+- [x] **C2 (escritura)**: devolver ya no escribe `"DEPOSITO"` y asignar no escribe áreas que no existen en el enum (PR3, 2026-12-03). **Queda pendiente** el script de saneo con dry-run para los documentos de prod que ya tienen valores inválidos en `computadoras.ubicacion`.
+- [x] **A6** Hay un solo generador de códigos, `CodigoStockService`, sobre fichas y colecciones de origen (PR3, 2026-12-03).
 - [ ] **A7** `modificar`/`darDeBaja`/`reactivar` silencian los errores de escritura y responden 200.
 - [ ] **M2** `NormalizacionStockService` normaliza a `DEPOSITO` en mayúscula, contradiciendo el catálogo `deposito`. No correrlo hasta alinearlo.
 - [ ] **M3** `modificar` no registra movimiento ni auditoría.
@@ -448,6 +448,25 @@ Fuentes: `docs/auditorias/2026-11-27-auditoria.md` (los IDs remiten a ese inform
 - [ ] **I-A9/I-A10** El cambio de tipo de un equipo de red y la "limpieza de duplicados" hacen hard-delete sin transacción.
 - [ ] **I-M1–I-M12, I-B1–I-B8 y B1–B10** Ver el informe: cambio de password falso, altas sin estado, códigos HTTP, índices huérfanos, código muerto, etc.
 
+### Plan stock_fichas (2026-12-03): fuera de alcance y menores de la revisión del 2026-12-04
+
+Contexto: se implementaron los PR1–PR4 del plan más un commit de correcciones de la revisión (hallazgos 1–8). Siguen sin push y sin probar en el emulador con datos reales.
+
+- [ ] **Corte en prod.** Lo hace el usuario: backup GCS, migración en dry-run, migración real, `app.stock.fuente=fichas`, redeploy, deploy de reglas. Antes de eso, probar en el emulador con un export de prod.
+- [ ] **Hallazgo 6 (verificar en el emulador):** si el agente sigue reportando contra el uuid viejo después de "Unir", `tiene_agente` vuelve a `true`. Ya se excluyen las PCs con `ficha_reemplazada_por` de "Detectadas sin ingresar" y de la migración, pero hay que confirmar que el reporte no genere otra cosa (otra sugerencia o una ficha).
+- [ ] **Asignar a un área fuera del enum** deja en `computadoras.ubicacion` el área anterior. Conviene escribir null (`StockAsignacionesService`, `areaEnumValida`).
+- [ ] **Tests que faltan:** mapper (plan 3.3); `listar` con fuente=fichas propagando un error de lectura; hook de `ComputadoraHistorialService` (ALTA_NUEVA → sugerencia); dedupe de `MatchingIdentidadService.registrarConflicto`.
+- [ ] **Front de Conciliaciones:**
+  - "Sin vincular" sale de la consulta de pendientes, que trae 50 como máximo y solo los últimos 90 días.
+  - El contador de "Pendientes" cuenta solo la página cargada.
+  - El contador de "Detectadas" aparece recién al abrir la pestaña.
+  - Con fuente=legacy, "Detectadas" muestra un 409 crudo.
+- [ ] **"Dar código" como Asignada** deja marca y modelo vacíos (`Computadora` no tiene esos campos) y la descripción es el hostname.
+- [ ] **Concurrencia en códigos:** dos altas simultáneas pueden obtener el mismo código (`StockFichaRepository.save` hace `set()` sin precondición). Ya pasaba antes.
+- [ ] **Documentar en el esquema del plan** los valores `EN_MANTENIMIENTO` (estado) y `PC` (`asignacion_tipo` para periféricos conectados a una PC).
+- [ ] **Escritura en orígenes:** la migración real escribe `computadoras.codigo_interno` en las PCs que no tenían código válido (corrección del hallazgo 2). Tenerlo en cuenta para el rollback: borrar `stock_fichas` no deshace esos códigos.
+- [ ] **Lint del front:** `npm run lint` tiene unos 100 errores preexistentes (por ejemplo `SidebarNav.jsx:103`).
+
 ---
 
 ## Changelog de este documento
@@ -458,4 +477,5 @@ Fuentes: `docs/auditorias/2026-11-27-auditoria.md` (los IDs remiten a ese inform
 | 2026-07-07 | Movido desde `Documents/MiniAgente-Inventario` a `Desarrollo/MiniAgente-Inventario` |
 | 2026-07-07 | Sincronización con código: #1–#2, #5–#9 marcados hechos; #10 parcial; fases reorganizadas; notas de infraestructura (migración tipo, duplicados) y arquitectura de persistencia |
 | 2026-11-27 | Sección "Auditoría 2026-11-27" con los hallazgos fuera del plan fix-stock (corrida automática) |
+| 2026-12-04 | Plan stock_fichas: se cierran C2 (escritura), A6, A8 y las 3 decisiones; se agregan los pendientes de la revisión |
 | 2026-07-07 | #4 stock marcado hecho (`/perifericos/stock`, cantidad, PCs Sin Asignar); #3 reclasificado como parcial (PCs ya tienen historial y asignaciones) |

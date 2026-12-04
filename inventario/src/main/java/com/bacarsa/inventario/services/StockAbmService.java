@@ -564,6 +564,16 @@ public class StockAbmService {
     private FichaLectura buscarFicha(String codigo) {
         String codigoLimpio = codigo.trim();
         List<FichaLectura> lecturas = stockUnidadesService.leerFichas();
+        // Con fuente=fichas manda el ref_origen de la ficha: un periférico absorbido puede conservar
+        // el mismo codigo_interno que la PC a la que se vinculó.
+        String refFicha = usaFichas() ? refOrigenDe(codigoLimpio) : null;
+        if (refFicha != null) {
+            for (FichaLectura ficha : lecturas) {
+                if (refFicha.equals(ficha.getColeccion() + "/" + ficha.getId())) {
+                    return ficha;
+                }
+            }
+        }
         for (FichaLectura ficha : lecturas) {
             if (codigoLimpio.equalsIgnoreCase(ficha.getCodigoInterno())
                     || codigoLimpio.equalsIgnoreCase(ficha.getId())) {

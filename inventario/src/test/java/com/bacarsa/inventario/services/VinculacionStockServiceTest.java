@@ -27,6 +27,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -47,13 +48,14 @@ class VinculacionStockServiceTest {
     @Mock PerifericoManualRepository perifericos;
     @Mock MovimientoStockRepository movimientos;
     @Mock StockUnidadesService unidades;
+    @Mock ComputadoraService computadoraService;
 
     VinculacionStockService service;
 
     @BeforeEach
     void setUp() {
         service = new VinculacionStockService(fichas, computadoras, conciliaciones, conciliacionService,
-                perifericos, movimientos, unidades);
+                perifericos, movimientos, unidades, computadoraService);
         when(unidades.usaFichas()).thenReturn(true);
     }
 
@@ -155,6 +157,7 @@ class VinculacionStockServiceTest {
         ArgumentCaptor<StockFicha> cap = ArgumentCaptor.forClass(StockFicha.class);
         verify(fichas).save(cap.capture());
         assertEquals("ag-1", cap.getValue().getComputadoraRef());
+        assertEquals("computadoras/ag-1", cap.getValue().getRefOrigen());
         verify(computadoras).mergeUpdates("ag-1", Map.of("codigo_interno", "PC-8"));
         verify(perifericos).marcarAbsorbidoPorAgente("m9", "ag-1", "HOST-1");
         verify(conciliaciones).updateDecision(eq("sug-1"), eq(DecisionConciliacion.CONFIRMADA), eq("admin"), anyMap());
@@ -171,6 +174,46 @@ class VinculacionStockServiceTest {
         assertThrows(ApiConflictException.class, () -> service.vincular("sug-1", "PC-9", "admin"));
         verify(fichas, never()).save(any());
         verify(conciliaciones, never()).updateDecision(anyString(), any(), anyString(), anyMap());
+    }
+
+    @Test
+    void vincularAgenteQueYaTieneOtraFicha_da409() throws Exception {
+        when(conciliaciones.findById("sug-1")).thenReturn(pendiente());
+        when(computadoras.findByUuid("ag-1")).thenReturn(pc("ag-1", "HOST-1", true));
+        when(fichas.findById("PC-12")).thenReturn(fichaPc("PC-12", null, "perifericos_manuales/m1"));
+        when(fichas.findAll()).thenReturn(List.of(fichaPc("PC-70", "ag-1", "computadoras/ag-1")));
+
+        assertThrows(ApiConflictException.class, () -> service.vincular("sug-1", "PC-12", "admin"));
+        verify(fichas, never()).save(any());
+        verify(computadoras, never()).mergeUpdates(anyString(), anyMap());
+    }
+
+    @Test
+    void registrarPcEnDeposito_pasaPorIngresarStockYCierraLaSugerencia() throws Exception {
+        Computadora agente = pc("ag-5", "HOST-5", true);
+        agente.setResponsableInventario("Ana");
+        when(computadoras.findByUuid("ag-5")).thenReturn(agente);
+        when(fichas.findAll()).thenReturn(List.of(), List.of(fichaPc("PC-40", "ag-5", "computadoras/ag-5")));
+        ConciliacionStock sug = pendiente();
+        sug.setAgenteUuid("ag-5");
+        when(conciliaciones.findPendientePorAgente("ag-5", OrigenConciliacion.SIN_VINCULAR)).thenReturn(sug);
+
+        var dto = service.registrarPc("ag-5", "EN_DEPOSITO", "admin");
+
+        verify(computadoraService).ingresarStock(eq("ag-5"), any(), eq("admin"));
+        verify(fichas, never()).save(any());
+        assertEquals("PC-40", dto.getCodigo());
+        verify(conciliaciones).updateDecision(eq("sug-1"), eq(DecisionConciliacion.CONFIRMADA), eq("admin"), anyMap());
+    }
+
+    @Test
+    void pcsSinFicha_excluyeLasReemplazadasPorConciliacion() throws Exception {
+        Computadora vieja = pc("ag-6", "VIEJA", true);
+        vieja.setFichaReemplazadaPor("pc-canonica");
+        when(fichas.findAll()).thenReturn(List.of());
+        when(computadoras.findAll()).thenReturn(List.of(vieja));
+
+        assertTrue(service.pcsSinFicha().isEmpty());
     }
 
     // ---------------------------------------------------------------- detectadas sin ingresar

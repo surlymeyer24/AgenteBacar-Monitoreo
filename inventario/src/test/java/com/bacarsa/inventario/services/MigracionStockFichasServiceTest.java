@@ -169,8 +169,9 @@ class MigracionStockFichasServiceTest {
     void sobrescribir_conservaCreatedAtExistente() throws Exception {
         when(perifericoManualRepository.findAll()).thenReturn(List.of(periferico("pm-1", "TEC-1", "teclado", "Sin Asignar", "DEPOSITO")));
         Timestamp original = Timestamp.ofTimeSecondsAndNanos(1_700_000_000L, 0);
-        when(stockFichaRepository.findById("TEC-1")).thenReturn(
-                StockFicha.builder().codigoInterno("TEC-1").createdAt(original).build());
+        when(stockFichaRepository.findAll()).thenReturn(List.of(
+                StockFicha.builder().codigoInterno("TEC-1").refOrigen("perifericos_manuales/pm-1")
+                        .createdAt(original).build()));
 
         service.migrar(true, false);
 
@@ -182,7 +183,8 @@ class MigracionStockFichasServiceTest {
     @Test
     void sinSobrescribir_omiteExistente() throws Exception {
         when(perifericoManualRepository.findAll()).thenReturn(List.of(periferico("pm-1", "TEC-1", "teclado", "Sin Asignar", "DEPOSITO")));
-        when(stockFichaRepository.findById("TEC-1")).thenReturn(StockFicha.builder().codigoInterno("TEC-1").build());
+        when(stockFichaRepository.findAll()).thenReturn(List.of(
+                StockFicha.builder().codigoInterno("TEC-1").refOrigen("perifericos_manuales/pm-1").build()));
 
         MigracionStockFichasResultDTO r = service.migrar(false, false);
 
@@ -239,6 +241,95 @@ class MigracionStockFichasServiceTest {
         ArgumentCaptor<StockFicha> cap = ArgumentCaptor.forClass(StockFicha.class);
         verify(stockFichaRepository).save(cap.capture());
         return cap.getValue();
+    }
+
+    @Test
+    void pcEnDepositoDadaDeBaja_quedaBajaYNoDisponible() throws Exception {
+        Computadora c = pc("uuid-baja", "PC-12", "desktop", "BAJA");
+        c.setEnDeposito(true);
+        when(computadoraRepository.findAll()).thenReturn(List.of(c));
+
+        StockFicha f = migrarUna();
+
+        assertEquals(NormalizadorValoresStock.ESTADO_BAJA, f.getEstado());
+    }
+
+    @Test
+    void pcSinCodigo_seLeEscribeElCodigoGeneradoEnComputadoras() throws Exception {
+        Computadora c = pc("uuid-sin", null, "desktop", "Sin Asignar");
+        c.setEnDeposito(true);
+        when(computadoraRepository.findAll()).thenReturn(List.of(c));
+
+        StockFicha f = migrarUna();
+
+        assertEquals("PC-1", f.getCodigoInterno());
+        verify(computadoraRepository).mergeUpdates("uuid-sin", java.util.Map.of("codigo_interno", "PC-1"));
+    }
+
+    @Test
+    void pcSinCodigoConFantasma_usaElCodigoDelFantasma() throws Exception {
+        Computadora c = pc("uuid-f", null, "desktop", "Sin Asignar");
+        c.setEnDeposito(true);
+        when(computadoraRepository.findAll()).thenReturn(List.of(c));
+        when(perifericoManualRepository.findAll()).thenReturn(
+                List.of(periferico("uuid-f", "PC-80", "desktop", "Sin Asignar", "DEPOSITO")));
+
+        StockFicha f = migrarUna();
+
+        assertEquals("PC-80", f.getCodigoInterno());
+        verify(computadoraRepository).mergeUpdates("uuid-f", java.util.Map.of("codigo_interno", "PC-80"));
+    }
+
+    @Test
+    void reEjecutar_reutilizaElCodigoDeLaFichaPorRefOrigen() throws Exception {
+        PerifericoManual sinCodigo = periferico("pm-9", null, "teclado", "Sin Asignar", "DEPOSITO");
+        when(perifericoManualRepository.findAll()).thenReturn(List.of(sinCodigo));
+        when(stockFichaRepository.findAll()).thenReturn(List.of(
+                StockFicha.builder().codigoInterno("TEC-7").refOrigen("perifericos_manuales/pm-9").build()));
+
+        MigracionStockFichasResultDTO r = service.migrar(false, true);
+
+        assertEquals(0, r.getFichasCreadas());
+        assertEquals("ya_existe", r.getOmitidas().get(0).get("motivo"));
+        assertEquals("TEC-7", r.getOmitidas().get(0).get("codigo"));
+        assertTrue(r.getCodigosGenerados().isEmpty());
+    }
+
+    @Test
+    void codigoDeOtraUnidad_noSePisaNiConSobrescribir() throws Exception {
+        when(perifericoManualRepository.findAll()).thenReturn(
+                List.of(periferico("pm-1", "TEC-1", "teclado", "Sin Asignar", "DEPOSITO")));
+        when(stockFichaRepository.findAll()).thenReturn(List.of(
+                StockFicha.builder().codigoInterno("TEC-1").refOrigen("perifericos_manuales/otro").build()));
+
+        MigracionStockFichasResultDTO r = service.migrar(true, false);
+
+        assertEquals("codigo_ocupado", r.getOmitidas().get(0).get("motivo"));
+        verify(stockFichaRepository, never()).save(any());
+    }
+
+    @Test
+    void codigoGenerado_noRepiteUnoQueYaExisteEnStockFichas() throws Exception {
+        when(perifericoManualRepository.findAll()).thenReturn(
+                List.of(periferico("pm-2", null, "teclado", "Sin Asignar", "DEPOSITO")));
+        when(stockFichaRepository.findAll()).thenReturn(List.of(
+                StockFicha.builder().codigoInterno("TEC-30").refOrigen("perifericos_manuales/otro").build()));
+
+        StockFicha f = migrarUna();
+
+        assertEquals("TEC-31", f.getCodigoInterno());
+    }
+
+    @Test
+    void pcReemplazadaPorConciliacion_seOmite() throws Exception {
+        Computadora c = pc("uuid-vieja", "PC-5", "desktop", "Sin Asignar");
+        c.setFichaReemplazadaPor("uuid-canonica");
+        when(computadoraRepository.findAll()).thenReturn(List.of(c));
+
+        MigracionStockFichasResultDTO r = service.migrar(false, false);
+
+        assertEquals(0, r.getFichasCreadas());
+        assertEquals("reemplazada", r.getOmitidas().get(0).get("motivo"));
     }
 
     private static Estado estado(String nombre) {

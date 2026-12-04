@@ -71,4 +71,19 @@ class ComputadoraServiceIngresoStockTest {
         assertEquals("SURLY-PC", guardada.getValue().getComputadoraRef());
         assertEquals("deposito", guardada.getValue().getUbicacion());
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void reingresoSinCodigoEnLaPc_reutilizaElCodigoDeSuFicha() throws Exception {
+        when(repo.findByUuid("SURLY-PC")).thenReturn(pcSinCodigo());
+        when(fichas.findAll()).thenReturn(List.of(StockFicha.builder().codigoInterno("PC-80")
+                .estado("ASIGNADA").computadoraRef("SURLY-PC").build()));
+        when(unidades.leerFichas()).thenReturn(List.of());
+
+        service.ingresarStock("SURLY-PC", new IngresarStockDTO(), "uid");
+
+        ArgumentCaptor<Map<String, Object>> ficha = ArgumentCaptor.forClass(Map.class);
+        verify(historial).cambiarEstado(eq("SURLY-PC"), eq("SIN_ASIGNAR"), anyString(), ficha.capture(), eq("uid"));
+        assertEquals("PC-80", ficha.getValue().get("codigo_interno"));
+    }
 }

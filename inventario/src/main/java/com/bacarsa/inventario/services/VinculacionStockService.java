@@ -13,9 +13,11 @@ import java.util.concurrent.ExecutionException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
 import com.bacarsa.inventario.dto.ConciliacionStockDTO;
+import com.bacarsa.inventario.dto.IngresarStockDTO;
 import com.bacarsa.inventario.dto.UnidadStockDTO;
 import com.bacarsa.inventario.exception.ApiConflictException;
 import com.bacarsa.inventario.models.Computadora;
@@ -53,6 +55,7 @@ public class VinculacionStockService {
     private final PerifericoManualRepository perifericoManualRepository;
     private final MovimientoStockRepository movimientoStockRepository;
     private final StockUnidadesService stockUnidadesService;
+    private final ComputadoraService computadoraService;
 
     public VinculacionStockService(StockFichaRepository stockFichaRepository,
             ComputadoraRepository computadoraRepository,
@@ -60,7 +63,9 @@ public class VinculacionStockService {
             ConciliacionStockService conciliacionStockService,
             PerifericoManualRepository perifericoManualRepository,
             MovimientoStockRepository movimientoStockRepository,
-            StockUnidadesService stockUnidadesService) {
+            StockUnidadesService stockUnidadesService,
+            // @Lazy: ComputadoraService → ComputadoraHistorialService → este servicio.
+            @Lazy ComputadoraService computadoraService) {
         this.stockFichaRepository = stockFichaRepository;
         this.computadoraRepository = computadoraRepository;
         this.conciliacionStockRepository = conciliacionStockRepository;
@@ -68,6 +73,7 @@ public class VinculacionStockService {
         this.perifericoManualRepository = perifericoManualRepository;
         this.movimientoStockRepository = movimientoStockRepository;
         this.stockUnidadesService = stockUnidadesService;
+        this.computadoraService = computadoraService;
     }
 
     // ------------------------------------------------------------------ Sin vincular
@@ -144,6 +150,13 @@ public class VinculacionStockService {
         if (!esPcActiva(ficha)) {
             throw new ApiConflictException("La ficha " + codigo + " no es una PC/NB activa");
         }
+        for (StockFicha otra : stockFichaRepository.findAll()) {
+            if (otra != null && agenteUuid.equals(otra.getComputadoraRef())
+                    && !ficha.getCodigoInterno().equals(otra.getCodigoInterno())
+                    && !NormalizadorValoresStock.ESTADO_REEMPLAZADA.equals(otra.getEstado())) {
+                throw new ApiConflictException("La PC del agente ya tiene la ficha " + otra.getCodigoInterno());
+            }
+        }
         String ref = ficha.getComputadoraRef();
         Computadora pcFicha = ref != null && !ref.isBlank() ? computadoraRepository.findByUuid(ref) : null;
         if (pcFicha != null && Boolean.TRUE.equals(pcFicha.getTieneAgente()) && !ref.equals(agenteUuid)) {
@@ -152,6 +165,7 @@ public class VinculacionStockService {
 
         String usuarioSeguro = usuario == null || usuario.isBlank() ? "SISTEMA" : usuario.trim();
         ConciliacionStockDTO resultado;
+        String refOrigenAnterior = null;
         if (pcFicha != null && !ref.equals(agenteUuid)) {
             // Rama 1: la PC de stock queda canónica; la del agente queda con ficha_reemplazada_por.
             conciliacionStockRepository.updateDecision(conciliacionId, DecisionConciliacion.PENDIENTE, usuarioSeguro,
@@ -160,10 +174,14 @@ public class VinculacionStockService {
         } else {
             // Rama 2: ficha sin PC (o con una que ya no existe) → apunta a la PC del agente.
             computadoraRepository.mergeUpdates(agenteUuid, Map.of("codigo_interno", ficha.getCodigoInterno()));
+            String refOrigen = ficha.getRefOrigen();
             ficha.setComputadoraRef(agenteUuid);
+            // Desde ahora el origen es la PC: asignar/devolver escriben en computadoras, no en el
+            // periférico absorbido. El origen anterior queda en el movimiento.
+            ficha.setRefOrigen("computadoras/" + agenteUuid);
             ficha.setUpdatedAt(Timestamp.now());
             stockFichaRepository.save(ficha);
-            String refOrigen = ficha.getRefOrigen();
+            refOrigenAnterior = refOrigen;
             if (refOrigen != null && refOrigen.startsWith(REF_PERIFERICOS)) {
                 perifericoManualRepository.marcarAbsorbidoPorAgente(
                         refOrigen.substring(REF_PERIFERICOS.length()), agenteUuid, agente.getHostname());
@@ -173,7 +191,8 @@ public class VinculacionStockService {
             resultado = conciliacionStockService.obtenerDetalle(conciliacionId);
         }
         registrarMovimiento(ficha, "VINCULACION", agenteUuid, usuarioSeguro,
-                "Vinculada al agente " + nvl(agente.getHostname()));
+                "Vinculada al agente " + nvl(agente.getHostname())
+                        + (refOrigenAnterior != null ? " (origen anterior " + refOrigenAnterior + ")" : ""));
         return resultado;
     }
 
@@ -186,6 +205,7 @@ public class VinculacionStockService {
         List<Computadora> res = new ArrayList<>();
         for (Computadora pc : computadoraRepository.findAll()) {
             if (pc != null && Boolean.TRUE.equals(pc.getTieneAgente()) && pc.getUuid() != null
+                    && (pc.getFichaReemplazadaPor() == null || pc.getFichaReemplazadaPor().isBlank())
                     && !vinculadas.contains(pc.getUuid())) {
                 res.add(pc);
             }
@@ -210,6 +230,28 @@ public class VinculacionStockService {
         if (uuidsConFicha().contains(uuid)) {
             throw new ApiConflictException("La PC ya tiene ficha de stock");
         }
+        String actor = usuario == null || usuario.isBlank() ? "SISTEMA" : usuario.trim();
+        StockFicha ficha;
+        if (NormalizadorValoresStock.ESTADO_EN_DEPOSITO.equals(estadoFicha)) {
+            // Mismo camino que «Ingresar a stock»: SIN_ASIGNAR con historial, limpia responsable,
+            // en_deposito=true, código (reutiliza el que tenga) y ficha.
+            IngresarStockDTO ingreso = new IngresarStockDTO();
+            ingreso.setMotivo("Alta desde Detectadas sin ingresar");
+            computadoraService.ingresarStock(uuid, ingreso, actor);
+            ficha = fichaDe(uuid);
+            if (ficha == null) {
+                throw new IllegalStateException("La PC " + uuid + " ingresó a stock pero no quedó ficha");
+            }
+        } else {
+            ficha = crearFichaAsignada(pc);
+        }
+        cerrarSinVincularPendiente(uuid, actor);
+        registrarMovimiento(ficha, "ALTA", uuid, actor, "Alta desde Detectadas sin ingresar (" + estadoFicha + ")");
+        return StockUnidadesService.aDto(ficha);
+    }
+
+    private StockFicha crearFichaAsignada(Computadora pc) throws ExecutionException, InterruptedException {
+        String uuid = pc.getUuid();
         String tipoEquipo = pc.getTipoEquipo() != null ? pc.getTipoEquipo().getTipo() : null;
         String codigo = pc.getCodigoInterno() != null ? pc.getCodigoInterno().trim() : null;
         if (!CodigoStockPc.esCodigoValido(codigo) || stockFichaRepository.findById(codigo) != null) {
@@ -217,6 +259,7 @@ public class VinculacionStockService {
                     .siguiente(CodigoStockPc.prefijo(tipoEquipo));
         }
         Timestamp ahora = Timestamp.now();
+        String responsable = primeroNoVacio(pc.getResponsableInventario(), pc.getUsuarioActual());
         StockFicha ficha = StockFicha.builder()
                 .codigoInterno(codigo)
                 .tipo("NB".equals(CodigoStockPc.prefijo(tipoEquipo)) ? "NOTEBOOK" : "DESKTOP")
@@ -224,7 +267,10 @@ public class VinculacionStockService {
                 .marca("")
                 .modelo("")
                 .serieOImei(nvl(pc.getSerialEquipo()))
-                .estado(estadoFicha)
+                .estado(NormalizadorValoresStock.ESTADO_ASIGNADA)
+                .responsableNombre(responsable)
+                .asignacionTipo(responsable != null ? "PERSONA" : "AREA")
+                .area(pc.getUbicacion() != null ? NormalizadorValoresStock.ubicacionFicha(pc.getUbicacion().name()) : null)
                 .refOrigen("computadoras/" + uuid)
                 .computadoraRef(uuid)
                 .cantidad(1)
@@ -232,24 +278,29 @@ public class VinculacionStockService {
                 .updatedAt(ahora)
                 .comentarios("")
                 .build();
-        Map<String, Object> pcUpdates = new HashMap<>();
-        pcUpdates.put("codigo_interno", codigo);
-        if (NormalizadorValoresStock.ESTADO_ASIGNADA.equals(estadoFicha)) {
-            String responsable = primeroNoVacio(pc.getResponsableInventario(), pc.getUsuarioActual());
-            ficha.setResponsableNombre(responsable);
-            ficha.setAsignacionTipo(responsable != null ? "PERSONA" : "AREA");
-            ficha.setArea(pc.getUbicacion() != null
-                    ? NormalizadorValoresStock.ubicacionFicha(pc.getUbicacion().name()) : null);
-        } else {
-            ficha.setUbicacion(NormalizadorValoresStock.UBICACION_DEPOSITO);
-            pcUpdates.put("en_deposito", true);
-            pcUpdates.put("ubicacion_stock", NormalizadorValoresStock.UBICACION_DEPOSITO);
-        }
         stockFichaRepository.save(ficha);
-        computadoraRepository.mergeUpdates(uuid, pcUpdates);
-        registrarMovimiento(ficha, "ALTA", uuid, usuario == null || usuario.isBlank() ? "SISTEMA" : usuario.trim(),
-                "Alta desde Detectadas sin ingresar (" + estadoFicha + ")");
-        return StockUnidadesService.aDto(ficha);
+        computadoraRepository.mergeUpdates(uuid, Map.of("codigo_interno", codigo));
+        return ficha;
+    }
+
+    private StockFicha fichaDe(String uuid) throws ExecutionException, InterruptedException {
+        for (StockFicha f : stockFichaRepository.findAll()) {
+            if (f != null && uuid.equals(f.getComputadoraRef())
+                    && !NormalizadorValoresStock.ESTADO_REEMPLAZADA.equals(f.getEstado())) {
+                return f;
+            }
+        }
+        return null;
+    }
+
+    /** La PC ya tiene ficha: la sugerencia «Sin vincular» del mismo agente deja de tener sentido. */
+    private void cerrarSinVincularPendiente(String uuid, String actor) throws ExecutionException, InterruptedException {
+        ConciliacionStock pendiente = conciliacionStockRepository.findPendientePorAgente(
+                uuid, OrigenConciliacion.SIN_VINCULAR);
+        if (pendiente != null) {
+            conciliacionStockRepository.updateDecision(pendiente.getId(), DecisionConciliacion.CONFIRMADA, actor,
+                    Map.of("candidato_stock_uuid", uuid, "motivo_resolucion", "Registrada desde Detectadas sin ingresar"));
+        }
     }
 
     // ------------------------------------------------------------------ helpers

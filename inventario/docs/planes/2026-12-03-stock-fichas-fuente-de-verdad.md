@@ -1,8 +1,8 @@
 # Plan — `stock_fichas` como fuente de verdad + vinculación stock ↔ agente
 
 - Fecha: 2026-12-03
-- Estado: **APROBADO 2026-12-03 — pendiente de implementación (Cursor)**
-- Implementa: Cursor. Revisa: Claude (`revisor`).
+- Estado: **IMPLEMENTADO 2026-12-04, pendiente de prueba en el emulador y del corte en prod.** PR1 `15d8be1`, PR2 `b9b165f`, PR3 `7e761c5`, PR4 `8728148`, más el commit de correcciones de la revisión. Pendientes en `docs/pendientes.md`.
+- Implementa: Claude (el usuario no tenía créditos en Cursor). Revisa: Claude (`revisor`).
 - Origen: auditoría `inventario/docs/auditorias/2026-11-27-auditoria.md` + decisiones del 2026-12-03.
 - Rutas: `BE/` = `inventario/src/main/java/com/bacarsa/inventario/`; `TEST/` = `inventario/src/test/java/com/bacarsa/inventario/`; `FE/` = `inventario/inventario-front/src/`.
 

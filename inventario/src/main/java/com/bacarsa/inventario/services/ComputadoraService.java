@@ -606,16 +606,31 @@ public class ComputadoraService {
     }
 
     /**
-     * Código de stock para una PC que entra a depósito: el que ya tiene si es PC-N/NB-N;
-     * si no, el siguiente libre. Devuelve null si no hay stock_fichas (sin fuente para numerar).
+     * Código de stock para una PC que entra a depósito, en este orden:
+     * el que ya tiene; el de su ficha activa (computadora_ref / ref_origen), para que un reingreso
+     * no le cambie el código; si no, el siguiente libre. Null si no hay de dónde numerar.
      */
     String resolverCodigoStock(Computadora pc, String tipoEquipo) {
         String actual = pc.getCodigoInterno();
-        if (actual != null && !actual.isBlank()) {
+        if (CodigoStockPc.esCodigoValido(actual)) {
             return actual.trim();
         }
         if (stockFichaRepository == null && stockUnidadesService == null) {
-            return null;
+            return actual != null && !actual.isBlank() ? actual.trim() : null;
+        }
+        if (stockFichaRepository != null && pc.getUuid() != null) {
+            StockFicha previa;
+            try {
+                previa = buscarFichaStockActiva(pc.getUuid(), null);
+            } catch (Exception ex) {
+                if (ex instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
+                }
+                throw new IllegalStateException("No se pudo leer stock_fichas para la PC " + pc.getUuid(), ex);
+            }
+            if (previa != null && CodigoStockPc.esCodigoValido(previa.getCodigoInterno())) {
+                return previa.getCodigoInterno().trim();
+            }
         }
         return new CodigoStockService(stockFichaRepository, stockUnidadesService, computadoraRepository)
                 .siguiente(CodigoStockPc.prefijo(tipoEquipo));
@@ -692,7 +707,12 @@ public class ComputadoraService {
                 stockFichaRepository.save(vieja);
             }
         } catch (Exception ex) {
-            log.warn("Stock Ficha: no se pudo registrar la ficha de stock {} para uuid={}: {}", codigo, uuid, ex.getMessage());
+            if (ex instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            // Con fuente=fichas la ficha es la verdad: si no se guarda, la PC no aparecería en depósito.
+            throw new IllegalStateException("No se pudo registrar la ficha de stock " + codigo
+                    + " para la PC " + uuid + ": " + ex.getMessage(), ex);
         }
     }
 
