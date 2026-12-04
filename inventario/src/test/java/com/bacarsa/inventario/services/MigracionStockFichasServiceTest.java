@@ -141,10 +141,10 @@ class MigracionStockFichasServiceTest {
     }
 
     @Test
-    void colisionDeCodigo_noEscribeNingunaYSeInforma() throws Exception {
-        when(computadoraRepository.findAll()).thenReturn(List.of(pc("uuid-64", "PC-64", "desktop", "Sin Asignar")));
-        when(perifericoManualRepository.findAll()).thenReturn(List.of(
-                periferico("pm-64", "PC-64", "desktop", "Sin Asignar", "Depósito Central")));
+    void colisionEntreDosPcs_noEscribeNingunaYSeInforma() throws Exception {
+        when(computadoraRepository.findAll()).thenReturn(List.of(
+                pc("uuid-64", "PC-64", "desktop", "Sin Asignar"),
+                pc("uuid-64b", "PC-64", "desktop", "Sin Asignar")));
 
         MigracionStockFichasResultDTO r = service.migrar(false, false);
 
@@ -241,6 +241,37 @@ class MigracionStockFichasServiceTest {
         ArgumentCaptor<StockFicha> cap = ArgumentCaptor.forClass(StockFicha.class);
         verify(stockFichaRepository).save(cap.capture());
         return cap.getValue();
+    }
+
+    @Test
+    void codigoCompartidoEntreCargaManualYPc_laManualLoConservaYLaPcRecibeUnoNuevo() throws Exception {
+        when(perifericoManualRepository.findAll()).thenReturn(
+                List.of(periferico("pm-2", "PC-2", "computadora", "Sin Asignar", "DEPOSITO")));
+        Computadora c = pc("uuid-rec", "PC-2", "desktop", "Asignada");
+        when(computadoraRepository.findAll()).thenReturn(List.of(c));
+
+        MigracionStockFichasResultDTO r = service.migrar(false, false);
+
+        assertTrue(r.getColisiones().isEmpty());
+        ArgumentCaptor<StockFicha> cap = ArgumentCaptor.forClass(StockFicha.class);
+        verify(stockFichaRepository, org.mockito.Mockito.times(2)).save(cap.capture());
+        Map<String, String> codigoPorRef = new java.util.HashMap<>();
+        for (StockFicha f : cap.getAllValues()) codigoPorRef.put(f.getRefOrigen(), f.getCodigoInterno());
+        assertEquals("PC-2", codigoPorRef.get("perifericos_manuales/pm-2"));
+        assertEquals("PC-3", codigoPorRef.get("computadoras/uuid-rec"));
+        verify(computadoraRepository).mergeUpdates("uuid-rec", Map.of("codigo_interno", "PC-3"));
+    }
+
+    @Test
+    void codigoCompartidoEntreDosCargasManuales_sigueSiendoColision() throws Exception {
+        when(perifericoManualRepository.findAll()).thenReturn(List.of(
+                periferico("pm-a", "TEC-4", "teclado", "Sin Asignar", "DEPOSITO"),
+                periferico("pm-b", "TEC-4", "teclado", "Sin Asignar", "DEPOSITO")));
+
+        MigracionStockFichasResultDTO r = service.migrar(false, false);
+
+        assertEquals(1, r.getColisiones().size());
+        verify(stockFichaRepository, never()).save(any());
     }
 
     @Test

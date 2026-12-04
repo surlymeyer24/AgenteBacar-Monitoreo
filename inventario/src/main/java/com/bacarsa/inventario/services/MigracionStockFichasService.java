@@ -167,8 +167,25 @@ public class MigracionStockFichasService {
             }
         }
         Set<String> colisionados = new HashSet<>();
+        // Decisión 2026-12-04: si el código lo comparten UNA carga manual y PCs del agente, el código
+        // impreso es el de la carga manual; las PCs reciben uno nuevo. Cualquier otra colisión se omite.
+        Set<String> pcsARenumerar = new HashSet<>();
         for (Map.Entry<String, List<Candidata>> e : porCodigo.entrySet()) {
             if (e.getValue().size() > 1) {
+                List<Candidata> manuales = new ArrayList<>();
+                List<Candidata> pcsCol = new ArrayList<>();
+                for (Candidata c : e.getValue()) {
+                    if (ColeccionesStock.COMPUTADORAS.equals(c.coleccion())) pcsCol.add(c);
+                    else if (ColeccionesStock.PERIFERICOS_MANUALES.equals(c.coleccion())) manuales.add(c);
+                }
+                if (manuales.size() == 1 && !pcsCol.isEmpty() && manuales.size() + pcsCol.size() == e.getValue().size()) {
+                    for (Candidata pc : pcsCol) {
+                        pcsARenumerar.add(pc.coleccion() + "/" + pc.id());
+                        anotar(r, pc.coleccion(), pc.id(), e.getKey() + " queda para "
+                                + manuales.get(0).coleccion() + "/" + manuales.get(0).id() + "; la PC recibe código nuevo");
+                    }
+                    continue;
+                }
                 colisionados.add(e.getKey());
                 List<String> refs = new ArrayList<>();
                 for (Candidata c : e.getValue()) refs.add(c.coleccion() + "/" + c.id());
@@ -179,7 +196,11 @@ public class MigracionStockFichasService {
         Timestamp ahora = Timestamp.now();
         List<String[]> pcsACodificar = new ArrayList<>();
         for (Candidata c : candidatas) {
-            String codigo = codigoDe(c, codigoPorRef);
+            boolean renumerar = pcsARenumerar.contains(c.coleccion() + "/" + c.id());
+            // PC a renumerar: si ya tiene ficha propia (corrida anterior) se reutiliza ese código.
+            String codigo = renumerar
+                    ? codigoValido(codigoPorRef.get(c.coleccion() + "/" + c.id()))
+                    : codigoDe(c, codigoPorRef);
             if (codigo != null && colisionados.contains(codigo)) {
                 omitir(r, c.coleccion(), c.id(), codigo, "colision");
                 continue;
@@ -211,7 +232,7 @@ public class MigracionStockFichasService {
 
             // PC cuyo código no está en computadoras (generado, tomado de una ficha previa o del fantasma).
             boolean pcSinCodigo = ColeccionesStock.COMPUTADORAS.equals(c.coleccion())
-                    && (codigoValido(c.codigoOriginal()) == null || c.codigoSinPersistir());
+                    && (codigoValido(c.codigoOriginal()) == null || c.codigoSinPersistir() || renumerar);
             if (dryRun) {
                 r.setFichasCreadas(r.getFichasCreadas() + 1);
                 continue;
