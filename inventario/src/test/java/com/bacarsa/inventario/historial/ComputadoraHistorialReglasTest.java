@@ -193,6 +193,26 @@ class ComputadoraHistorialReglasTest {
     }
 
     @Test
+    void pcSinAsignarIngresaADeposito_noFallaPorqueCambianCodigoYEnDeposito() {
+        // La PC nueva del agente llega SIN_ASIGNAR, sin código y sin en_deposito.
+        Map<String, Object> doc = docConAlta();
+        Map<String, Object> ficha = new LinkedHashMap<>();
+        ficha.put("en_deposito", true);
+        ficha.put("codigo_interno", "PC-73");
+
+        EscrituraHistorial esc = ComputadoraHistorialReglas.cambiarEstado(
+                doc, "SIN_ASIGNAR", "Alta desde Detectadas sin ingresar", ficha, MARIA, DESPUES);
+
+        assertEquals("PC-73", esc.campos().get("codigo_interno"));
+        assertEquals(true, esc.campos().get("en_deposito"));
+        Map<String, Object> despues = aplicar(doc, esc);
+
+        // Repetir el mismo ingreso ya no cambia nada.
+        assertThrows(IllegalArgumentException.class, () -> ComputadoraHistorialReglas.cambiarEstado(
+                despues, "SIN_ASIGNAR", "Otra vez", ficha, MARIA, MAS_TARDE));
+    }
+
+    @Test
     void recorridoDeEstadosCierraTramosYLaBajaNoBorraLaFicha() {
         Map<String, Object> doc = docConAlta();
         doc = aplicar(doc, ComputadoraHistorialReglas.cambiarEstado(

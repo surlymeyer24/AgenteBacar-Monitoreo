@@ -243,7 +243,48 @@ public class ComputadoraService {
             cuerpo.put("comentarios", dto.getComentarios());
         }
         historialService.editarFicha(uuid, cuerpo, uid);
+        sincronizarFichaDatosStock(uuid, dto);
         return getByUuid(uuid);
+    }
+
+    /**
+     * Con fuente=fichas el depósito lee stock_fichas: lo editado en el modal de la PC
+     * (condición, ubicación de depósito, descripción, comentarios) se replica en su ficha activa.
+     */
+    private void sincronizarFichaDatosStock(String uuid, ComputadoraStockUpdateDTO dto) {
+        if (stockFichaRepository == null || !usaFichas()) {
+            return;
+        }
+        try {
+            Computadora pc = computadoraRepository.findByUuid(uuid);
+            StockFicha ficha = buscarFichaStockActiva(uuid, pc != null ? pc.getCodigoInterno() : null);
+            if (ficha == null) {
+                return;
+            }
+            if (dto.getCondicion() != null) {
+                ficha.setCondicion(dto.getCondicion().isBlank()
+                        ? null
+                        : NormalizadorValoresStock.condicionFicha(dto.getCondicion()));
+            }
+            if (dto.getUbicacionStock() != null
+                    && NormalizadorValoresStock.ESTADO_EN_DEPOSITO.equals(ficha.getEstado())) {
+                ficha.setUbicacion(NormalizadorValoresStock.ubicacionFicha(dto.getUbicacionStock()));
+            }
+            if (dto.getDescripcionStock() != null && !dto.getDescripcionStock().isBlank()) {
+                ficha.setDescripcion(dto.getDescripcionStock().trim());
+            }
+            if (dto.getComentarios() != null) {
+                ficha.setComentarios(dto.getComentarios());
+            }
+            ficha.setUpdatedAt(Timestamp.now());
+            stockFichaRepository.save(ficha);
+        } catch (Exception ex) {
+            if (ex instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            throw new IllegalStateException("No se pudo actualizar la ficha de stock de la PC " + uuid
+                    + ": " + ex.getMessage(), ex);
+        }
     }
 
     public ComputadoraDTO ingresarStock(String uuid, IngresarStockDTO dto, String uid)

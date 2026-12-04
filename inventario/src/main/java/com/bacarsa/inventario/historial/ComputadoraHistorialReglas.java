@@ -234,7 +234,14 @@ public final class ComputadoraHistorialReglas {
         }
         List<Map<String, Object>> cambiosFicha = diffFicha(doc, ficha);
         boolean cambiaEstado = anterior == null || !anterior.equals(nuevo);
-        if (!cambiaEstado && cambiosFicha.isEmpty()) {
+        // Código de stock asignado por el sistema al ingresar a depósito: solo si la PC no tenía.
+        String codigoPedido = fichaEnElMismoActo == null ? null : texto(fichaEnElMismoActo.get("codigo_interno"));
+        boolean asignaCodigo = codigoPedido != null && texto(doc.get("codigo_interno")) == null;
+        // Una PC del agente llega como SIN_ASIGNAR: ingresarla a depósito no cambia el estado,
+        // pero sí en_deposito (y quizá el código). Eso cuenta como cambio.
+        boolean cambiaEnDeposito = fichaEnElMismoActo != null && fichaEnElMismoActo.containsKey("en_deposito")
+                && !java.util.Objects.equals(fichaEnElMismoActo.get("en_deposito"), doc.get("en_deposito"));
+        if (!cambiaEstado && cambiosFicha.isEmpty() && !asignaCodigo && !cambiaEnDeposito) {
             throw new IllegalArgumentException("El estado no cambió");
         }
 
@@ -277,9 +284,7 @@ public final class ComputadoraHistorialReglas {
                 }
             }
         }
-        // Código de stock asignado por el sistema al ingresar a depósito: solo si la PC no tenía.
-        String codigoPedido = fichaEnElMismoActo == null ? null : texto(fichaEnElMismoActo.get("codigo_interno"));
-        if (codigoPedido != null && texto(doc.get("codigo_interno")) == null) {
+        if (asignaCodigo) {
             cambiosFicha = new ArrayList<>(cambiosFicha);
             cambiosFicha.add(cambio("codigo_interno", null, codigoPedido));
             updates.put("codigo_interno", codigoPedido);
