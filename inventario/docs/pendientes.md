@@ -395,7 +395,7 @@ Fuentes: `docs/auditorias/2026-11-27-auditoria.md` (los IDs remiten a ese inform
 - [x] **Mergear `feature/computadoras-reasignar-desde-deposito`**: ya está en `main` (PR #9/#10). Verificado el 2026-12-03.
 - [x] **"Depósito Central" / "Depósito Pañol"**: decidido el 2026-12-03, se unifican en `deposito` (`NormalizadorValoresStock.ubicacionFicha`).
 - [x] **Fuente de verdad del stock**: decidido el 2026-12-03, es `stock_fichas`. El cambio de modo ahora lo controla el flag `app.stock.fuente=legacy|fichas`, no la cantidad de documentos. Plan `docs/planes/2026-12-03-stock-fichas-fuente-de-verdad.md`.
-- [ ] **Línea base de tests rota (2026-11-27):** `StockProyeccionTest:42` (espera condición `usado`) y `StockUnidadesServiceTest:78` (espera `NUEVO`) fallan en `feature/computadoras-matching-placa-bios`. Hay que definir la expectativa correcta (ver la pregunta 3 del plan).
+- [x] **Línea base de tests rota (2026-11-27):** `StockProyeccionTest:42` (espera condición `usado`) y `StockUnidadesServiceTest:78` (espera `NUEVO`) fallaban en `feature/computadoras-matching-placa-bios`. El 2026-12-07, en `chore/env-prod-stock-fichas`, `./mvnw.cmd -q test` completo pasa en verde: ya no fallan (no se investigó qué commit lo resolvió).
 
 ### Seguridad (2026-11-27), prioridad máxima
 
@@ -478,6 +478,22 @@ Contexto: se implementaron los PR1–PR4 del plan más un commit de correcciones
 - [ ] **Sin probar en el emulador** (2026-12-04): la sugerencia "¿Unir a…?" por hostname con otro id de hardware, el desvío del reporte a la PC canónica y "Unificar".
 - [ ] **Lint del front:** `npm run lint` tiene unos 100 errores preexistentes (por ejemplo `SidebarNav.jsx:103`).
 
+### Plan asignar-validaciones (2026-12-04): estado de la ficha y responsable con equipo
+
+Contexto: plan `docs/planes/2026-12-04-stock-asignar-validaciones.md`. Lo implementó Claude el 2026-12-07 (Cursor sin créditos), sin commit, en `chore/env-prod-stock-fichas`. Después se corrigieron los hallazgos 1–3 de la revisión.
+
+- [x] **Asignar una unidad que no está en depósito** (ASIGNADA, BAJA, REEMPLAZADA, DEVUELTA, EN_MANTENIMIENTO) ahora da 409 antes de escribir nada. Solo con fuente=fichas (2026-12-07).
+- [x] **Asignar a una persona que ya tiene equipo del mismo grupo** (PC/notebook o celular) da 409 con la lista. Busca en `stock_fichas` ASIGNADA, en las PCs previas de `computadoras` y en los celulares activos. Con `confirmarAdicional` asigna igual y deja `adicional_confirmado` y `adicional_a` en el movimiento. El modal muestra el aviso y "Asignar igual" (2026-12-07).
+- [x] **Revisión, hallazgo 1:** la guarda leía la ficha del cache, que es por instancia y dura 180 s. Con más de una instancia de Cloud Run se podía asignar dos veces. Ahora `asignar()` lee con `StockFichaRepository.findByIdSinCache` (2026-12-07).
+- [x] **Revisión, hallazgo 2:** `asignar()` modificaba la ficha cacheada antes de guardarla. Si el save fallaba, el cache quedaba en ASIGNADA. Ahora modifica una copia leída sin cache (2026-12-07).
+- [x] **Revisión, hallazgo 3:** tests de lote parcial, dedupe por `computadoraRef`, PC en BAJA, celular inactivo y fuente que falla (`StockAsignacionesGuardasTest`, 27 tests) (2026-12-07).
+- [ ] **Prueba manual en el emulador** (pasos 4a–4f del plan): el modal de aviso no se probó en pantalla porque el front no tiene tests.
+- [ ] **400 sin cuerpo en `StockController` asignar/devolver** (paso 6 opcional, no incluido). Capturan `IllegalArgumentException` y devuelven `badRequest().build()`, así que el front muestra "Error 400" en vez del motivo (por ejemplo, "la cantidad supera la disponible").
+- [ ] **`devolver()` también modifica la ficha cacheada** antes de guardarla (mismo patrón que el hallazgo 2). Si el save falla, el cache queda en EN_DEPOSITO hasta 180 s. Además, la guarda de duplicados usa `findAll` cacheado: con varias instancias puede no avisar durante 3 minutos, pero eso no bloquea nada. Revisar `max-instances` en Cloud Run.
+- [ ] **Reemplazo en un solo acto:** devolver la PC anterior y asignar la nueva con movimientos enlazados. Quedó fuera de alcance por decisión del 2026-12-04.
+- [ ] **Selector de personas en `ModalAsignar`:** hoy el responsable es texto libre y `responsableId` es el slug del nombre. Con un selector se usaría el id real y se evitarían falsos negativos como "J. Pérez".
+- [ ] **Hallazgos menores que se aceptaron:** el aviso no tiene botones propios (se usan los del pie); si un reenvío falla, se ven el aviso y el error juntos; una PC previa en SIN_ASIGNAR con `responsable_inventario` viejo genera un aviso de más.
+
 ---
 
 ## Changelog de este documento
@@ -489,4 +505,5 @@ Contexto: se implementaron los PR1–PR4 del plan más un commit de correcciones
 | 2026-07-07 | Sincronización con código: #1–#2, #5–#9 marcados hechos; #10 parcial; fases reorganizadas; notas de infraestructura (migración tipo, duplicados) y arquitectura de persistencia |
 | 2026-11-27 | Sección "Auditoría 2026-11-27" con los hallazgos fuera del plan fix-stock (corrida automática) |
 | 2026-12-04 | Plan stock_fichas: se cierran C2 (escritura), A6, A8 y las 3 decisiones; se agregan los pendientes de la revisión |
+| 2026-12-07 | Plan asignar-validaciones implementado y revisado (hallazgos 1–3 corregidos); se cierra la línea base de tests rota |
 | 2026-07-07 | #4 stock marcado hecho (`/perifericos/stock`, cantidad, PCs Sin Asignar); #3 reclasificado como parcial (PCs ya tienen historial y asignaciones) |
