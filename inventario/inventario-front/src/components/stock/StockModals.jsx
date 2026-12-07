@@ -770,6 +770,8 @@ export function ModalAsignar({ open, unidad, onClose }) {
   const [motivo, setMotivo] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
+  // Equipos que el responsable ya tiene (409 RESPONSABLE_CON_EQUIPO): se pide confirmación.
+  const [equiposPrevios, setEquiposPrevios] = useState(null);
   const { invalidarTodo } = useStockInvalidation();
   const { items: ubicCompItems } = useCatalogo('ubicaciones_computadora');
 
@@ -789,15 +791,21 @@ export function ModalAsignar({ open, unidad, onClose }) {
       setArea('');
       setMotivo('');
       setError('');
+      setEquiposPrevios(null);
     }
   }, [open]);
 
   if (!open || !unidad) return null;
 
   const disponible = Math.max(1, unidad.cantidad ?? 1);
+  const pideConfirmacion = Array.isArray(equiposPrevios) && equiposPrevios.length > 0;
 
-  async function handleSubmit(e) {
+  function handleSubmit(e) {
     e.preventDefault();
+    enviar(pideConfirmacion);
+  }
+
+  async function enviar(confirmarAdicional) {
     if (cantidadAsignar < 1 || cantidadAsignar > disponible) {
       setError(`La cantidad debe estar entre 1 y ${disponible}.`);
       return;
@@ -819,11 +827,16 @@ export function ModalAsignar({ open, unidad, onClose }) {
         area: area.trim(),
         motivo: motivo.trim(),
         cantidad: cantidadAsignar,
+        confirmarAdicional,
       });
       await invalidarTodo();
       onClose();
     } catch (err) {
-      setError(err.message || 'Error al asignar la unidad.');
+      if (err.motivo === 'RESPONSABLE_CON_EQUIPO' && Array.isArray(err.equiposActuales)) {
+        setEquiposPrevios(err.equiposActuales);
+      } else {
+        setError(err.message || 'Error al asignar la unidad.');
+      }
     } finally {
       setGuardando(false);
     }
@@ -892,7 +905,10 @@ export function ModalAsignar({ open, unidad, onClose }) {
               <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-lg">
                 <button
                   type="button"
-                  onClick={() => setTipoAsignacion('PERSONA')}
+                  onClick={() => {
+                    setTipoAsignacion('PERSONA');
+                    setEquiposPrevios(null);
+                  }}
                   className={`py-1.5 px-3 rounded-md text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                     tipoAsignacion === 'PERSONA'
                       ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
@@ -904,7 +920,10 @@ export function ModalAsignar({ open, unidad, onClose }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTipoAsignacion('AREA')}
+                  onClick={() => {
+                    setTipoAsignacion('AREA');
+                    setEquiposPrevios(null);
+                  }}
                   className={`py-1.5 px-3 rounded-md text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                     tipoAsignacion === 'AREA'
                       ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
@@ -924,7 +943,10 @@ export function ModalAsignar({ open, unidad, onClose }) {
                   <input
                     type="text"
                     value={responsable}
-                    onChange={(e) => setResponsable(e.target.value)}
+                    onChange={(e) => {
+                      setResponsable(e.target.value);
+                      setEquiposPrevios(null);
+                    }}
                     placeholder="Nombre y Apellido del colaborador"
                     required
                     className={inputClass}
@@ -980,6 +1002,30 @@ export function ModalAsignar({ open, unidad, onClose }) {
               />
             </div>
 
+            {pideConfirmacion && (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800 space-y-2">
+                <div className="flex items-center gap-2 font-semibold">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>«{responsable.trim()}» ya tiene asignado:</span>
+                </div>
+                <ul className="list-disc pl-6 space-y-0.5">
+                  {equiposPrevios.map((eq) => (
+                    <li key={`${eq.origen}-${eq.codigo}`}>
+                      <strong>{eq.codigo}</strong> · {eq.tipo}
+                      {eq.descripcion ? ` · ${eq.descripcion}` : ''}
+                      <span className="text-amber-600">
+                        {' '}
+                        ({eq.origen === 'PREVIA' ? 'asignación previa' : 'desde Stock'})
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-xs">
+                  Si es un reemplazo, devolvé primero el equipo anterior. Si no, confirmá para asignar uno adicional.
+                </p>
+              </div>
+            )}
+
             <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
               <button
                 type="button"
@@ -992,9 +1038,11 @@ export function ModalAsignar({ open, unidad, onClose }) {
               <button
                 type="submit"
                 disabled={guardando}
-                className="px-4 py-2 bg-[#0c66e4] hover:bg-[#0055cc] disabled:opacity-50 text-white rounded-lg text-sm font-medium transition-colors shadow-xs cursor-pointer"
+                className={`px-4 py-2 disabled:opacity-50 text-white rounded-lg text-sm font-medium transition-colors shadow-xs cursor-pointer ${
+                  pideConfirmacion ? 'bg-amber-600 hover:bg-amber-700' : 'bg-[#0c66e4] hover:bg-[#0055cc]'
+                }`}
               >
-                {guardando ? 'Asignando…' : 'Confirmar asignación'}
+                {guardando ? 'Asignando…' : pideConfirmacion ? 'Asignar igual' : 'Confirmar asignación'}
               </button>
             </div>
           </form>

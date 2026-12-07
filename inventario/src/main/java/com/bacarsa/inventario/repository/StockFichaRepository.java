@@ -50,6 +50,15 @@ public class StockFichaRepository {
 
     @Cacheable(value = "stockFichas", key = "#codigoInterno")
     public StockFicha findById(String codigoInterno) throws ExecutionException, InterruptedException {
+        return findByIdSinCache(codigoInterno);
+    }
+
+    /**
+     * Lectura directa de Firestore, sin pasar por el cache (que es por instancia y dura minutos).
+     * Usar para validar el estado antes de escribir y para obtener un objeto propio que se pueda
+     * modificar sin tocar el que está cacheado.
+     */
+    public StockFicha findByIdSinCache(String codigoInterno) throws ExecutionException, InterruptedException {
         if (codigoInterno == null || codigoInterno.isBlank()) {
             return null;
         }

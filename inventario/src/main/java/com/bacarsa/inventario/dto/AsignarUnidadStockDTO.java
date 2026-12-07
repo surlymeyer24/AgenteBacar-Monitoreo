@@ -23,4 +23,10 @@ public class AsignarUnidadStockDTO {
 
     /** Unidades a asignar (null = 1). */
     private Integer cantidad;
+
+    /**
+     * true = el usuario confirmó asignar aunque el responsable ya tenga otro equipo
+     * del mismo grupo (PC/notebook o celular). null = false.
+     */
+    private Boolean confirmarAdicional;
 }
