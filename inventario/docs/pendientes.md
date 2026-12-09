@@ -1,7 +1,7 @@
 # Pendientes — CyberWatch / MiniAgente-Inventario
 
 Documento de seguimiento de funcionalidades pendientes.  
-Última actualización: 2026-12-04.
+Última actualización: 2026-12-09.
 
 ---
 
@@ -278,10 +278,10 @@ Asignacion {
 
 **Criterios de aceptación:**
 - [x] Campos credenciales en modelos NVR y Cámara.
-- [ ] Almacenamiento cifrado o vault (hoy texto plano en Firestore).
-- [x] UI con máscara mostrar/ocultar.
-- [ ] Permisos por rol para ver credenciales.
-- [ ] No exponer contraseñas en logs ni respuestas API sin autorización.
+- [x] Almacenamiento cifrado (AES-256-GCM, prefijo `ENC:`; ya no es texto plano). Vault externo: no implementado.
+- [x] UI con máscara y botón "Revelar" (solo administrador; 2026-12-09).
+- [x] Permisos por rol para ver credenciales: solo ADMINISTRADOR (2026-12-09, `66c066d`).
+- [x] No exponer contraseñas en respuestas API sin autorización (2026-12-09, `66c066d`). Las respuestas de lectura no llevan `password`; el endpoint de revelar loguea uid e id sin el valor.
 
 **Mejoras opcionales:** vault externo (BacarPass / Firebase), cifrado en Firestore, permisos por rol.
 
@@ -399,8 +399,8 @@ Fuentes: `docs/auditorias/2026-11-27-auditoria.md` (los IDs remiten a ese inform
 
 ### Seguridad (2026-11-27), prioridad máxima
 
-- [ ] **I-C1 Contraseñas de NVR y cámaras descifradas en `GET /api/nvrs` y `/api/camaras`.** Cualquier usuario autenticado puede leerlas, porque el rol por defecto es VISUALIZADOR y existe el auto-registro. Archivos: `NvrService.aDto`, `CamaraService.aDto`, `RoleAuthorizationFilter`.
-- [ ] **I-C2 Clave AES con valor por defecto commiteado** (`application.properties:46`, `CredencialCryptoService:35`). Quitar el default, rotar la clave y re-cifrar.
+- [x] **I-C1 Contraseñas de NVR y cámaras descifradas en `GET /api/nvrs` y `/api/camaras`.** Resuelto en código el 2026-12-09 (commit `66c066d`, rama `fix/credenciales-nvr-camaras-ocultas`, sin push ni deploy): los DTOs ya no llevan `password` y la contraseña en claro se pide a `/{id}/credenciales`, solo ADMINISTRADOR. Ver la sección "Seguridad de credenciales" más abajo.
+- [~] **I-C2 Clave AES con valor por defecto commiteado** (estaba en `application.properties:48` y `CredencialCryptoService:35`; el informe decía `:46`). Resuelto en código el 2026-12-09 (mismo commit): clave obligatoria, clave anterior opcional y migración `recifrar-credenciales`. **Falta la operación en prod**: pre-chequeo, clave nueva en Secret Manager, deploy y migración (ver más abajo). Hasta entonces el default sigue siendo público y prod sigue cifrado con él.
 - [x] **A8 Reglas de `stock_fichas` y `movimientos_stock`**: ahora tienen `write: if false` (PR3 `7e761c5`, 2026-12-03). **Falta deployar las reglas.**
 - [ ] **M6/M7 Lecturas abiertas a cualquier autenticado** (`computadoras`, `logs_*`, `tareas`). Verificar si la function `validarDominioCorporativo` está desplegada: no figura en `firebase.json`.
 
@@ -435,7 +435,7 @@ Fuentes: `docs/auditorias/2026-11-27-auditoria.md` (los IDs remiten a ese inform
 ### Infraestructura / dashboard (2026-11-27)
 
 - [ ] **I-A1** El historial de infraestructura registra siempre "SISTEMA" como autor: 7 controllers leen el atributo `firebaseUid`, pero el filtro guarda `uid`.
-- [ ] **I-C3/I-A2** Editar una cámara o una NVR desde `/camaras` borra usuario y contraseña (cámara) o el usuario (NVR), y en la cámara además cambia `fechaAlta` a hoy.
+- [x] **I-C3/I-A2** Editar una cámara o una NVR desde `/camaras` borraba usuario y contraseña (cámara) o el usuario (NVR), y en la cámara además cambiaba `fechaAlta` a hoy. Resuelto el 2026-12-09 (`66c066d`): `update` conserva usuario, contraseña y `fechaAlta` si no vienen. Efecto: ya no se pueden vaciar usuario ni contraseña (ver pendientes abajo).
 - [ ] **I-C4** Dar de alta una cámara con un id existente sobrescribe el documento y su historial.
 - [ ] **I-A3/I-A4/I-A11** Flujos rotos:
   - crear una NVR desde la pantalla principal (falta `dispositivo`);
@@ -494,6 +494,33 @@ Contexto: plan `docs/planes/2026-12-04-stock-asignar-validaciones.md`. Lo implem
 - [ ] **Selector de personas en `ModalAsignar`:** hoy el responsable es texto libre y `responsableId` es el slug del nombre. Con un selector se usaría el id real y se evitarían falsos negativos como "J. Pérez".
 - [ ] **Hallazgos menores que se aceptaron:** el aviso no tiene botones propios (se usan los del pie); si un reenvío falla, se ven el aviso y el error juntos; una PC previa en SIN_ASIGNAR con `responsable_inventario` viejo genera un aviso de más.
 
+### Seguridad de credenciales NVR/cámaras (2026-12-09): I-C1, I-C2, I-C3/I-A2
+
+Contexto: plan `docs/planes/2026-12-09-seguridad-credenciales.md`. Lo implementó Claude el 2026-12-09 (Cursor sin créditos) en un solo commit, `66c066d`, rama `fix/credenciales-nvr-camaras-ocultas`. Sin push, sin PR y sin deploy. Revisión independiente: aprobado con observaciones; se corrigieron los hallazgos 1, 2, 5, 6, 7 y 10. Suite: 267 tests en verde. Se commiteó junto el PR A (ocultar y revelar) y el PR B (clave y migración) porque el código está acoplado; la separación de deploy la cubre el aviso del README.
+
+**Operación en prod (la hace el usuario, en este orden):**
+
+- [ ] **Pre-chequeo:** ver si Cloud Run tiene `APP_CRYPTO_SECRET_KEY` (`gcloud run services describe inventario-api --region us-central1 --project devbac-42d14`, sin pegar el valor). `env-prod.yaml` no la tiene, así que lo más probable es que prod use el default público. Eso define cuál es la "clave anterior".
+- [ ] Backup de Firestore (`nvrs`, `camaras`).
+- [ ] Clave nueva (32 bytes o más, aleatoria) en Secret Manager como `crypto-key`. Nunca en `env-prod.yaml`.
+- [ ] Deploy con `APP_CRYPTO_SECRET_KEY=crypto-key:latest`, `APP_CRYPTO_OLD_SECRET_KEY` (la clave anterior) y `APP_MIGRATION_RECIFRAR_CREDENCIALES_ENABLED=true`, con `--max-instances 1` y sin ediciones de NVR/cámaras durante la migración. **Sin la clave anterior, las contraseñas existentes quedan ilegibles hasta migrar.**
+- [ ] `POST /api/admin/migracion/recifrar-credenciales` en dry-run; revisar conteos y `fallidos`; correr real (`?dryRun=false`); correr de nuevo hasta 0 recifrados y 0 fallidos.
+- [ ] Probar "Revelar" como ADMIN en pantalla.
+- [ ] Redeploy sin `OLD_SECRET_KEY` y sin el flag, y volver `--max-instances` a lo normal.
+- [ ] **Decisión operativa:** la clave estuvo en el historial de git, así que las contraseñas reales de cámaras y NVR pueden haberse visto. Evaluar cambiarlas en los equipos.
+
+**Verificación manual pendiente (el front no tiene tests):** con VISUALIZADOR, `GET /api/nvrs` sin `password` y `/credenciales` da 403; con ADMIN, "Revelar" muestra la clave correcta; editar una cámara desde `/camaras` y desde el detalle sin tocar credenciales conserva usuario, contraseña y `fechaAlta`; cambiar la contraseña la deja como `ENC:` en Firestore.
+
+**Menores del revisor que quedaron abiertos:**
+
+- [ ] **Dev local sin clave:** `run-backend-emu.cmd` y `.claude/launch.json` no definen `APP_CRYPTO_SECRET_KEY`, así que el backend local no arranca. Si el emulador tiene datos cifrados con el default viejo, hace falta también `APP_CRYPTO_OLD_SECRET_KEY`. Documentar un ejemplo o hacer que el `.cmd` falle con un mensaje claro.
+- [ ] **No se pueden vaciar usuario ni contraseña** de un NVR o cámara: el backend ignora el campo vacío sin avisar. Aceptado por diseño; documentarlo o agregar un flag explícito para borrar.
+- [ ] **`cifrar()` deja en texto plano cualquier valor que empiece con `ENC:`** (`CredencialCryptoService`). Previo a este cambio. Una contraseña real con ese prefijo se guarda sin cifrar y la migración la cuenta como fallida.
+- [ ] **Tests que faltan:** controllers `/credenciales` (404 y que el log no incluya el valor); el filtro con HEAD y con métodos distintos de GET; la cadena real de filtros con MockMvc.
+- [ ] **Riesgo que sigue abierto:** el rol por defecto VISUALIZADOR para cualquier cuenta Firebase sin documento en `usuarios`. Ya no ve credenciales, pero sigue leyendo el resto (M6/M7).
+- [ ] **`inventario/CLAUDE.md` §3** dice que el paquete `security` está "(reservado)", pero tiene tres clases en uso.
+- [ ] **I-M1** (cambio de password falso en el historial): se atenúa solo porque el front ya no reenvía la contraseña. Verificar y cerrar.
+
 ---
 
 ## Changelog de este documento
@@ -507,3 +534,4 @@ Contexto: plan `docs/planes/2026-12-04-stock-asignar-validaciones.md`. Lo implem
 | 2026-12-04 | Plan stock_fichas: se cierran C2 (escritura), A6, A8 y las 3 decisiones; se agregan los pendientes de la revisión |
 | 2026-12-07 | Plan asignar-validaciones implementado y revisado (hallazgos 1–3 corregidos); se cierra la línea base de tests rota |
 | 2026-07-07 | #4 stock marcado hecho (`/perifericos/stock`, cantidad, PCs Sin Asignar); #3 reclasificado como parcial (PCs ya tienen historial y asignaciones) |
+| 2026-12-09 | Seguridad de credenciales: I-C1 e I-C3/I-A2 cerrados en código, I-C2 cerrado en código con la operación en prod pendiente (`66c066d`, sin push ni deploy); #9 actualizado; se agregan los pendientes operativos y los menores de la revisión |
