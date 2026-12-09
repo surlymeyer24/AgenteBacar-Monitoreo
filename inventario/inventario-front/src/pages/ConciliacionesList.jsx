@@ -17,6 +17,7 @@ import {
   StudioError,
 } from '../components/studio/StudioUi';
 import { ModuleHeader, TabsCard } from '../components/layout';
+import FriendlySelect from '../components/FriendlySelect';
 import { GitCompare, Monitor, Package, Check, X, Clock, Link2, PlusCircle, History } from 'lucide-react';
 
 const SCORE_BADGE = (score) => {
@@ -217,20 +218,21 @@ function DetectadaRow({ pc, fichasConPc, onRegistrar, onRegistroViejo, procesand
           </button>
         </div>
         <div className="flex items-center gap-2 justify-end mt-1.5">
-          <select
-            value={codigoViejo}
-            onChange={(e) => setCodigoViejo(e.target.value)}
-            disabled={procesando}
-            title="Esta PC es un registro anterior de una máquina que ya tiene ficha"
-            className="border border-slate-300 rounded-lg px-2 py-1 text-xs max-w-[260px]"
-          >
-            <option value="">Registro viejo de…</option>
-            {opciones.map((f) => (
-              <option key={f.codigo} value={f.codigo}>
-                {[f.codigo, f.hostname, f.responsableNombre].filter(Boolean).join(' · ')}
-              </option>
-            ))}
-          </select>
+          <div title="Esta PC es un registro anterior de una máquina que ya tiene ficha" className="w-[260px]">
+            <FriendlySelect
+              value={codigoViejo}
+              onChange={setCodigoViejo}
+              disabled={procesando}
+              placeholder="Registro viejo de…"
+              searchable
+              menuMinWidth={380}
+              searchPlaceholder="Buscar código, hostname o responsable…"
+              options={opciones.map((f) => ({
+                value: f.codigo,
+                label: [f.codigo, f.hostname, f.responsableNombre].filter(Boolean).join(' · '),
+              }))}
+            />
+          </div>
           <button
             type="button"
             disabled={procesando || !codigoViejo}
