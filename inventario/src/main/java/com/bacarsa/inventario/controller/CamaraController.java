@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.bacarsa.inventario.dto.CamaraCreateDTO;
 import com.bacarsa.inventario.dto.CamaraDTO;
+import com.bacarsa.inventario.dto.CredencialesDTO;
 import com.bacarsa.inventario.services.CamaraService;
 
 import jakarta.validation.Valid;
@@ -29,6 +30,8 @@ import jakarta.servlet.http.HttpServletRequest;
 @RestController
 @RequestMapping("/api/camaras")
 public class CamaraController {
+
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(CamaraController.class);
 
     private final CamaraService camaraService;
 
@@ -62,6 +65,18 @@ public class CamaraController {
         if (dto == null) {
             return ResponseEntity.notFound().build();
         }
+        return ResponseEntity.ok(dto);
+    }
+
+    /** Credenciales en claro: solo ADMINISTRADOR (lo exige RoleAuthorizationFilter). Registra quién las pidió. */
+    @GetMapping("/{id}/credenciales")
+    public ResponseEntity<CredencialesDTO> credenciales(@PathVariable String id, HttpServletRequest request)
+            throws ExecutionException, InterruptedException {
+        CredencialesDTO dto = camaraService.obtenerCredenciales(id);
+        if (dto == null) {
+            return ResponseEntity.notFound().build();
+        }
+        LOG.info("Credenciales de cámara reveladas: id={} uid={}", id, request.getAttribute("uid"));
         return ResponseEntity.ok(dto);
     }
 

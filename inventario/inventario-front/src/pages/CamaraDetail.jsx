@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Camera, Trash2 } from 'lucide-react';
-import { fetchCamara, updateEstadoCamara, asignarNvrCamara, deleteCamara, actualizarCamara } from '../api/camaraApi';
+import { fetchCamara, updateEstadoCamara, asignarNvrCamara, deleteCamara, actualizarCamara, fetchCredencialesCamara } from '../api/camaraApi';
 import { fetchNvrs } from '../api/nvrApi';
 import { useCatalogo, opcionesEnumCatalogo, opcionesTextoLibre } from '../hooks/useCatalogo';
 import { CredentialsDisplay } from '../components/CredentialsField';
@@ -18,10 +18,12 @@ import {
   fmtFechaAlta,
 } from '../components/DetailInfraHelpers';
 import WriteGate from '../components/WriteGate';
+import { usePermisos } from '../hooks/usePermisos';
 
 function CamaraDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { esAdministrador } = usePermisos();
   const { items: estadoItems } = useCatalogo('estados_operativos');
   const { items: ubicCamItems } = useCatalogo('ubicaciones_camara');
   const [cam, setCam] = useState(null);
@@ -56,7 +58,7 @@ function CamaraDetail() {
       nvrId: cam.nvrId || '',
       estado: cam.estado || '',
       usuario: cam.usuario || '',
-      password: cam.password || '',
+      password: '',
     });
     setModalError('');
     setIsModalOpen(true);
@@ -247,7 +249,12 @@ function CamaraDetail() {
               <dd className="text-slate-800 mt-0.5 font-semibold">{cam.usuario ?? '—'}</dd>
             </div>
             <div>
-              <CredentialsDisplay label="Contraseña" value={cam.password} />
+              <CredentialsDisplay
+                key={`${cam.id}:${cam.historial?.length ?? 0}`}
+                label="Contraseña"
+                tienePassword={cam.tienePassword}
+                onRevelar={esAdministrador ? () => fetchCredencialesCamara(cam.id) : undefined}
+              />
             </div>
           </dl>
         </DetailSection>
@@ -318,7 +325,7 @@ function CamaraDetail() {
           { name: 'marca', label: 'Marca', type: 'text' },
           { name: 'responsable', label: 'Responsable', type: 'text' },
           { name: 'usuario', label: 'Usuario ONVIF', type: 'text' },
-          { name: 'password', label: 'Contraseña', type: 'password' },
+          { name: 'password', label: 'Contraseña', type: 'password', placeholder: cam?.tienePassword ? 'Dejar vacío para no cambiarla' : undefined },
           { name: 'descripcion', label: 'Descripción / Notas', type: 'textarea', fullWidth: true },
           { name: 'estado', label: 'Estado', type: 'select', options: opcionesEnumCatalogo(estadoItems) },
         ]}

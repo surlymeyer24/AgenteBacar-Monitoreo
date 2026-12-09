@@ -17,6 +17,7 @@ import com.bacarsa.inventario.dto.MigracionStockFichasResultDTO;
 import com.bacarsa.inventario.dto.MigracionTrazabilidadResultDTO;
 import com.bacarsa.inventario.dto.MigracionUbicacionStockResultDTO;
 import com.bacarsa.inventario.services.MigracionEstadosService;
+import com.bacarsa.inventario.services.MigracionRecifradoCredencialesService;
 import com.bacarsa.inventario.services.MigracionStockFichasService;
 import com.bacarsa.inventario.services.MigracionTrazabilidadService;
 import com.bacarsa.inventario.services.MigracionUbicacionStockService;
@@ -47,10 +48,14 @@ public class AdminMigracionController {
     @Value("${app.migration.stock-fichas.enabled:false}")
     private boolean stockFichasEnabled;
 
+    @Value("${app.migration.recifrar-credenciales.enabled:false}")
+    private boolean recifrarCredencialesEnabled;
+
     private final MigracionEstadosService migracionEstadosService;
     private final MigracionUbicacionStockService migracionUbicacionStockService;
     private final MigracionTrazabilidadService migracionTrazabilidadService;
     private final MigracionStockFichasService migracionStockFichasService;
+    private final MigracionRecifradoCredencialesService migracionRecifradoCredencialesService;
     private final MatchingStockService matchingStockService;
     private final ComputadoraRepository computadoraRepository;
 
@@ -58,12 +63,14 @@ public class AdminMigracionController {
                                      MigracionUbicacionStockService migracionUbicacionStockService,
                                      MigracionTrazabilidadService migracionTrazabilidadService,
                                      MigracionStockFichasService migracionStockFichasService,
+                                     MigracionRecifradoCredencialesService migracionRecifradoCredencialesService,
                                      MatchingStockService matchingStockService,
                                      ComputadoraRepository computadoraRepository) {
         this.migracionEstadosService = migracionEstadosService;
         this.migracionUbicacionStockService = migracionUbicacionStockService;
         this.migracionTrazabilidadService = migracionTrazabilidadService;
         this.migracionStockFichasService = migracionStockFichasService;
+        this.migracionRecifradoCredencialesService = migracionRecifradoCredencialesService;
         this.matchingStockService = matchingStockService;
         this.computadoraRepository = computadoraRepository;
     }
@@ -137,6 +144,22 @@ public class AdminMigracionController {
         }
         MigracionStockFichasResultDTO r = migracionStockFichasService.migrar(sobrescribir, dryRun);
         return ResponseEntity.ok(r);
+    }
+
+    /**
+     * Rotación de la clave AES: re-cifra las contraseñas de NVR y cámaras con la clave actual.
+     * {@code dryRun=true} por defecto. Requiere {@code app.migration.recifrar-credenciales.enabled=true}.
+     */
+    @PostMapping("/recifrar-credenciales")
+    public ResponseEntity<?> recifrarCredenciales(
+            @org.springframework.web.bind.annotation.RequestParam(name = "dryRun", defaultValue = "true") boolean dryRun)
+            throws ExecutionException, InterruptedException {
+        if (!recifrarCredencialesEnabled) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                    "error",
+                    "Migración deshabilitada. Definí app.migration.recifrar-credenciales.enabled=true y reiniciá el servidor."));
+        }
+        return ResponseEntity.ok(migracionRecifradoCredencialesService.migrar(dryRun));
     }
 
         /**

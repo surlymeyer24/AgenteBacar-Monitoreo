@@ -47,6 +47,16 @@ export function actualizarNvr(id, data) {
   });
 }
 
+/** Usuario y contraseña en claro (`GET /api/nvrs/:id/credenciales`). Solo ADMINISTRADOR; el resto recibe 403. */
+export function fetchCredencialesNvr(id) {
+  return apiFetch(`${BASE_URL}/${encId(id)}/credenciales`).then(res => {
+    if (res.status === 403) throw new Error('Solo un administrador puede ver la contraseña');
+    if (res.status === 404) throw new Error('NVR no encontrada');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  });
+}
+
 /** Cámaras vinculadas a una NVR (`GET /api/nvrs/:id/camaras`). */
 export function fetchCamarasPorNvr(nvrId) {
   return apiFetch(`${BASE_URL}/${encId(nvrId)}/camaras`).then(res => {
