@@ -1,1 +1,3 @@
 APP_CORS_ALLOWED_ORIGINS: "http://localhost:5173,https://agentebacar-inventario.web.app,https://agentebacar-inventario.firebaseapp.com"
+APP_STOCK_FUENTE: "fichas"
+APP_MIGRATION_STOCKFICHAS_ENABLED: "false"

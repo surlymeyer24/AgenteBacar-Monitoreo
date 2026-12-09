@@ -80,4 +80,14 @@ public class MovimientoStock {
     @Getter(onMethod_ = @PropertyName("descripcion_completa"))
     @Setter(onMethod_ = @PropertyName("descripcion_completa"))
     private String descripcionCompleta;
+
+    /** true si se asignó a sabiendas de que el responsable ya tenía otro equipo del mismo grupo. */
+    @Getter(onMethod_ = @PropertyName("adicional_confirmado"))
+    @Setter(onMethod_ = @PropertyName("adicional_confirmado"))
+    private Boolean adicionalConfirmado;
+
+    /** Códigos de los equipos que el responsable ya tenía al confirmar la asignación adicional. */
+    @Getter(onMethod_ = @PropertyName("adicional_a"))
+    @Setter(onMethod_ = @PropertyName("adicional_a"))
+    private java.util.List<String> adicionalA;
 }

@@ -1,5 +1,6 @@
 package com.bacarsa.inventario.config;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.stream.Collectors;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import com.bacarsa.inventario.exception.HistorialNoGuardadoException;
+import com.bacarsa.inventario.exception.ResponsableConEquipoException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -58,6 +60,15 @@ public class ApiExceptionHandler {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of(
                 "error", "No se pudo guardar el cambio porque el historial no se registró. La ficha no se modificó.",
                 "fichaId", ficha));
+    }
+
+    @ExceptionHandler(ResponsableConEquipoException.class)
+    public ResponseEntity<Map<String, Object>> onResponsableConEquipo(ResponsableConEquipoException ex) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("error", ex.getMessage());
+        body.put("motivo", ResponsableConEquipoException.MOTIVO);
+        body.put("equiposActuales", ex.getEquiposActuales());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
 
     @ExceptionHandler(com.bacarsa.inventario.exception.ApiConflictException.class)

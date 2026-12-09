@@ -63,6 +63,10 @@ class StockAsignacionesFuenteFichasTest {
         when(fichas.findById("PC-12")).thenReturn(StockFicha.builder().codigoInterno("PC-12").tipo("DESKTOP")
                 .estado(NormalizadorValoresStock.ESTADO_EN_DEPOSITO).refOrigen("computadoras/ag-1")
                 .computadoraRef("ag-1").cantidad(1).build());
+        // asignar() lee sin cache para validar y para modificar un objeto propio.
+        when(fichas.findByIdSinCache("PC-12")).thenAnswer(inv -> StockFicha.builder().codigoInterno("PC-12")
+                .tipo("DESKTOP").estado(NormalizadorValoresStock.ESTADO_EN_DEPOSITO).refOrigen("computadoras/ag-1")
+                .computadoraRef("ag-1").cantidad(1).build());
     }
 
     private static AsignarUnidadStockDTO aPersona() {

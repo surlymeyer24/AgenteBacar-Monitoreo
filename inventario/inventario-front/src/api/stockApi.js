@@ -67,15 +67,35 @@ export async function bajaUnidadStock(codigo, motivo) {
   return res.json();
 }
 
-export async function asignarUnidadStock(codigo, { asignacionTipo, responsable, area, motivo, cantidad }) {
+/**
+ * Si el responsable ya tiene un equipo del mismo grupo, el back responde 409 con
+ * motivo RESPONSABLE_CON_EQUIPO y equiposActuales; el error lleva esos datos para
+ * que el modal pida confirmación y reenvíe con confirmarAdicional: true.
+ */
+export async function asignarUnidadStock(
+  codigo,
+  { asignacionTipo, responsable, area, motivo, cantidad, confirmarAdicional = false },
+) {
   const res = await apiFetch(`${API_ORIGIN}/api/stock/unidades/${encodeURIComponent(codigo)}/asignar`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ asignacionTipo, responsable, area, motivo, cantidad }),
+    body: JSON.stringify({ asignacionTipo, responsable, area, motivo, cantidad, confirmarAdicional }),
   });
   if (!res.ok) {
     const errorText = await res.text();
-    throw new Error(errorText || `Error ${res.status}: no se pudo asignar la unidad ${codigo}`);
+    let body = null;
+    try {
+      body = errorText ? JSON.parse(errorText) : null;
+    } catch {
+      /* texto plano */
+    }
+    const err = new Error(
+      mensajeErrorApi(errorText, `Error ${res.status}: no se pudo asignar la unidad ${codigo}`),
+    );
+    err.status = res.status;
+    err.motivo = body?.motivo;
+    err.equiposActuales = Array.isArray(body?.equiposActuales) ? body.equiposActuales : null;
+    throw err;
   }
   return res.json();
 }

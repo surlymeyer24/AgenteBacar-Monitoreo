@@ -99,7 +99,20 @@ public class StockAsignacionesService {
         }
 
         int cantidadSolicitada = dto.getCantidad() != null && dto.getCantidad() > 0 ? dto.getCantidad() : 1;
-        StockFicha fichaLote = buscarFichaStock(codigo);
+        // Con fuente = fichas se lee sin cache: el cache es por instancia (180 s) y otra instancia
+        // pudo haber asignado la unidad. Además el objeto se modifica más abajo (lote parcial) y
+        // no debe ser el que está cacheado.
+        StockFicha fichaLote = usaFichas() && stockFichaRepository != null
+                ? stockFichaRepository.findByIdSinCache(codigo.trim())
+                : buscarFichaStock(codigo);
+        // Guardas: van antes de cualquier escritura para que un 409 no deje nada a medias.
+        List<String> codigosAdicional = List.of();
+        if (fichaLote != null && usaFichas()) {
+            validarEstadoAsignable(fichaLote);
+            if (!esArea) {
+                codigosAdicional = validarResponsableSinEquipo(fichaLote, dto);
+            }
+        }
         if (fichaLote != null) {
             int disponible = fichaLote.getCantidad() != null ? fichaLote.getCantidad() : 1;
             if (cantidadSolicitada > disponible) {
@@ -107,7 +120,7 @@ public class StockAsignacionesService {
                         + ") supera la disponible (" + disponible + ")");
             }
             if (cantidadSolicitada < disponible) {
-                return asignarDesdeLote(fichaLote, cantidadSolicitada, dto, esArea, uid);
+                return asignarDesdeLote(fichaLote, cantidadSolicitada, dto, esArea, uid, codigosAdicional);
             }
         }
 
@@ -166,6 +179,7 @@ public class StockAsignacionesService {
         movimiento.setUbicacionOrigen(ficha.getUbicacion());
         movimiento.setUbicacionDestino(area);
         movimiento.setCantidad(cantidadSolicitada);
+        marcarAdicional(movimiento, codigosAdicional);
 
         movimientoStockRepository.save(movimiento);
 
@@ -222,7 +236,9 @@ public class StockAsignacionesService {
                     String codFicha = ficha.getCodigoInterno() != null && !ficha.getCodigoInterno().isBlank()
                             ? ficha.getCodigoInterno()
                             : codigo;
-                    StockFicha fichaStock = stockFichaRepository.findById(codFicha);
+                    // Sin cache: se modifica el objeto antes de guardar; si save falla, el cache
+                    // no debe quedar con un ASIGNADA que no llegó a Firestore.
+                    StockFicha fichaStock = stockFichaRepository.findByIdSinCache(codFicha);
                     if (fichaStock != null) {
                         fichaStock.setEstado(NormalizadorValoresStock.ESTADO_ASIGNADA);
                         fichaStock.setAsignacionTipo(esArea ? "AREA" : "PERSONA");
@@ -777,6 +793,222 @@ public class StockAsignacionesService {
         }
     }
 
+    static final String GRUPO_COMPUTO = "COMPUTO";
+    static final String GRUPO_CELULAR = "CELULAR";
+
+    /**
+     * Grupo de equipos sobre el que se controla "la persona ya tiene uno": PC y notebook juntos,
+     * celular aparte. null = no se controla (periféricos, etc.).
+     */
+    static String grupoControlado(String tipo) {
+        if (tipo == null || tipo.isBlank()) {
+            return null;
+        }
+        return switch (tipo.trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "computadora", "desktop", "notebook", "pc", "laptop", "all_in_one", "all-in-one" -> GRUPO_COMPUTO;
+            case "celular" -> GRUPO_CELULAR;
+            default -> null;
+        };
+    }
+
+    /** Solo se asigna una ficha en depósito. Se mira el estado crudo: el normalizador mapea DEVUELTA a EN_DEPOSITO. */
+    private static void validarEstadoAsignable(StockFicha ficha) {
+        String estado = ficha.getEstado() != null ? ficha.getEstado().trim().toUpperCase(java.util.Locale.ROOT) : "";
+        if (!estado.isEmpty() && !NormalizadorValoresStock.ESTADO_EN_DEPOSITO.equals(estado)) {
+            throw new com.bacarsa.inventario.exception.ApiConflictException(
+                    "La unidad " + ficha.getCodigoInterno() + " no está en depósito (estado: " + estado
+                            + "). Devolvela antes de reasignarla.");
+        }
+    }
+
+    /**
+     * Si el responsable ya tiene un equipo del mismo grupo: sin confirmación lanza 409 con la lista;
+     * con confirmación devuelve los códigos previos para dejarlos en el movimiento.
+     */
+    private List<String> validarResponsableSinEquipo(StockFicha unidad, AsignarUnidadStockDTO dto) {
+        String grupo = grupoControlado(unidad.getTipo());
+        if (grupo == null) {
+            return List.of();
+        }
+        List<com.bacarsa.inventario.dto.EquipoAsignadoDTO> equipos = buscarEquiposDelResponsable(unidad, dto, grupo);
+        if (equipos.isEmpty()) {
+            return List.of();
+        }
+        List<String> codigos = equipos.stream().map(com.bacarsa.inventario.dto.EquipoAsignadoDTO::getCodigo).toList();
+        if (Boolean.TRUE.equals(dto.getConfirmarAdicional())) {
+            log.info("Stock Asignaciones: asignación adicional confirmada codigo={} responsable='{}' ya tenía {}",
+                    unidad.getCodigoInterno(), dto.getResponsable(), codigos);
+            return codigos;
+        }
+        String detalle = equipos.stream()
+                .map(e -> e.getCodigo() + " (" + e.getTipo() + ")")
+                .collect(java.util.stream.Collectors.joining(", "));
+        throw new com.bacarsa.inventario.exception.ResponsableConEquipoException(
+                dto.getResponsable().trim() + " ya tiene asignado: " + detalle
+                        + ". Confirmá para asignar un equipo adicional.",
+                equipos);
+    }
+
+    private List<com.bacarsa.inventario.dto.EquipoAsignadoDTO> buscarEquiposDelResponsable(
+            StockFicha unidad, AsignarUnidadStockDTO dto, String grupo) {
+        String nombre = dto.getResponsable() != null ? dto.getResponsable().trim() : "";
+        String idObjetivo = dto.getResponsableId() != null && !dto.getResponsableId().isBlank()
+                ? dto.getResponsableId().trim()
+                : com.bacarsa.inventario.util.ResponsableSlugHelper.slugDeNombre(nombre);
+
+        List<com.bacarsa.inventario.dto.EquipoAsignadoDTO> salida = new ArrayList<>();
+        // Referencias (código, uuid, ref_origen) ya cubiertas: evita listar dos veces el mismo equipo
+        // y excluye la unidad que se está asignando.
+        Set<String> cubiertos = new HashSet<>();
+        agregarRef(cubiertos, unidad.getCodigoInterno());
+        agregarRef(cubiertos, unidad.getRefOrigen());
+        agregarRef(cubiertos, unidad.getComputadoraRef());
+
+        // 1. Fichas de stock ASIGNADA del mismo grupo y la misma persona
+        try {
+            List<StockFicha> fichas = stockFichaRepository.findAll();
+            if (fichas != null) {
+                for (StockFicha f : fichas) {
+                    if (f == null || f.getCodigoInterno() == null
+                            || cubiertos.contains(f.getCodigoInterno().trim().toLowerCase(java.util.Locale.ROOT))) {
+                        continue;
+                    }
+                    if (!NormalizadorValoresStock.ESTADO_ASIGNADA.equalsIgnoreCase(
+                            f.getEstado() != null ? f.getEstado().trim() : "")) {
+                        continue;
+                    }
+                    if (!grupo.equals(grupoControlado(f.getTipo()))) {
+                        continue;
+                    }
+                    boolean mismaPersona = (idObjetivo != null && idObjetivo.equalsIgnoreCase(f.getResponsableId()))
+                            || mismoNombre(f.getResponsableNombre(), nombre);
+                    if (!mismaPersona) {
+                        continue;
+                    }
+                    salida.add(com.bacarsa.inventario.dto.EquipoAsignadoDTO.builder()
+                            .codigo(f.getCodigoInterno())
+                            .tipo(normalizarTipoLabel(f.getTipo()))
+                            .descripcion(f.getDescripcion() != null ? f.getDescripcion() : "")
+                            .origen(ORIGEN_STOCK)
+                            .build());
+                    agregarRef(cubiertos, f.getCodigoInterno());
+                    agregarRef(cubiertos, f.getRefOrigen());
+                    agregarRef(cubiertos, f.getComputadoraRef());
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Stock Asignaciones: no se pudo revisar stock_fichas del responsable '{}': {}", nombre, ex.getMessage());
+        }
+
+        // 2. PCs previas (sin ficha ASIGNADA) con el mismo responsable de inventario
+        if (GRUPO_COMPUTO.equals(grupo)) {
+            try {
+                List<Computadora> pcs = computadoraRepository.findAll();
+                if (pcs != null) {
+                    for (Computadora pc : pcs) {
+                        if (pc == null || Boolean.TRUE.equals(pc.getEnDeposito())
+                                || !mismoNombre(pc.getResponsableInventario(), nombre)) {
+                            continue;
+                        }
+                        String est = pc.getEstadoActual() != null && pc.getEstadoActual().getNombre() != null
+                                ? pc.getEstadoActual().getNombre().toUpperCase(java.util.Locale.ROOT)
+                                : "";
+                        if (est.contains("BAJA")) {
+                            continue;
+                        }
+                        if (estaCubierto(cubiertos, pc.getCodigoInterno()) || estaCubierto(cubiertos, pc.getUuid())) {
+                            continue;
+                        }
+                        boolean esNotebook = pc.getTipoEquipo() != null && pc.getTipoEquipo().getTipo() != null
+                                && pc.getTipoEquipo().getTipo().toLowerCase(java.util.Locale.ROOT).contains("notebook");
+                        String desc = pc.getHostname() != null && !pc.getHostname().isBlank()
+                                ? pc.getHostname()
+                                : (pc.getDescripcionStock() != null ? pc.getDescripcionStock() : "");
+                        String cod = pc.getCodigoInterno() != null && !pc.getCodigoInterno().isBlank()
+                                ? pc.getCodigoInterno()
+                                : pc.getUuid();
+                        salida.add(com.bacarsa.inventario.dto.EquipoAsignadoDTO.builder()
+                                .codigo(cod)
+                                .tipo(esNotebook ? "Notebook" : "Computadora")
+                                .descripcion(desc)
+                                .origen(ORIGEN_PREVIA)
+                                .build());
+                        agregarRef(cubiertos, pc.getCodigoInterno());
+                        agregarRef(cubiertos, pc.getUuid());
+                    }
+                }
+            } catch (Exception ex) {
+                log.warn("Stock Asignaciones: no se pudo revisar computadoras del responsable '{}': {}", nombre, ex.getMessage());
+            }
+        }
+
+        // 3. Celulares previos activos con el mismo responsable
+        if (GRUPO_CELULAR.equals(grupo)) {
+            try {
+                List<Celular> celulares = celularRepository.findAll();
+                if (celulares != null) {
+                    for (Celular cel : celulares) {
+                        if (cel == null || !mismoNombre(cel.getResponsable(), nombre)
+                                || !ProyeccionStock.esEstadoOperativo(cel.getEstado())) {
+                            continue;
+                        }
+                        if (estaCubierto(cubiertos, cel.getCodigoInterno()) || estaCubierto(cubiertos, cel.getId())) {
+                            continue;
+                        }
+                        String cod = cel.getCodigoInterno() != null && !cel.getCodigoInterno().isBlank()
+                                ? cel.getCodigoInterno()
+                                : cel.getId();
+                        String desc = ((cel.getMarca() != null ? cel.getMarca() : "") + " "
+                                + (cel.getModelo() != null ? cel.getModelo() : "")).trim();
+                        salida.add(com.bacarsa.inventario.dto.EquipoAsignadoDTO.builder()
+                                .codigo(cod)
+                                .tipo("Celular")
+                                .descripcion(desc)
+                                .origen(ORIGEN_PREVIA)
+                                .build());
+                        agregarRef(cubiertos, cel.getCodigoInterno());
+                        agregarRef(cubiertos, cel.getId());
+                    }
+                }
+            } catch (Exception ex) {
+                log.warn("Stock Asignaciones: no se pudo revisar celulares del responsable '{}': {}", nombre, ex.getMessage());
+            }
+        }
+        return salida;
+    }
+
+    /** Agrega la referencia en minúscula; si es "coleccion/id" agrega también el id. */
+    private static void agregarRef(Set<String> refs, String ref) {
+        if (ref == null || ref.isBlank()) {
+            return;
+        }
+        String r = ref.trim().toLowerCase(java.util.Locale.ROOT);
+        refs.add(r);
+        int barra = r.lastIndexOf('/');
+        if (barra >= 0 && barra < r.length() - 1) {
+            refs.add(r.substring(barra + 1));
+        }
+    }
+
+    private static boolean estaCubierto(Set<String> refs, String valor) {
+        return valor != null && !valor.isBlank() && refs.contains(valor.trim().toLowerCase(java.util.Locale.ROOT));
+    }
+
+    /** Mismo responsable por nombre (slug); false si alguno está vacío. */
+    private static boolean mismoNombre(String a, String b) {
+        if (a == null || a.isBlank() || b == null || b.isBlank()) {
+            return false;
+        }
+        return com.bacarsa.inventario.util.ResponsableSlugHelper.mismoResponsable(a, b);
+    }
+
+    private static void marcarAdicional(MovimientoStock mov, List<String> codigosPrevios) {
+        if (codigosPrevios != null && !codigosPrevios.isEmpty()) {
+            mov.setAdicionalConfirmado(Boolean.TRUE);
+            mov.setAdicionalA(new ArrayList<>(codigosPrevios));
+        }
+    }
+
     private StockFicha buscarFichaStock(String codigo) {
         if (stockFichaRepository == null || codigo == null || codigo.isBlank()) return null;
         try {
@@ -977,7 +1209,7 @@ public class StockAsignacionesService {
      * (un único ítem en Asignaciones) con trazabilidad al lote de origen.
      */
     private MovimientoStockDTO asignarDesdeLote(StockFicha lote, int cantidad, AsignarUnidadStockDTO dto,
-            boolean esArea, String uid) throws Exception {
+            boolean esArea, String uid, List<String> codigosAdicional) throws Exception {
         String actorUid = (uid == null || uid.isBlank()) ? "SISTEMA" : uid.trim();
         String ahora = LocalDateTime.now().format(FORMATO_FECHA_HORA);
         String area = dto.getArea() != null ? dto.getArea().trim() : "";
@@ -1016,6 +1248,7 @@ public class StockAsignacionesService {
         mov.setDescripcionCompleta(lote.getDescripcion());
         mov.setUbicacionOrigen(lote.getUbicacion());
         mov.setUbicacionDestino(area);
+        marcarAdicional(mov, codigosAdicional);
         movimientoStockRepository.save(mov);
 
         try {
