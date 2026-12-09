@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 
 import com.bacarsa.inventario.dto.CamaraCreateDTO;
 import com.bacarsa.inventario.dto.CamaraDTO;
+import com.bacarsa.inventario.dto.CredencialesDTO;
 import com.bacarsa.inventario.historial.ActorHistorial;
 import com.bacarsa.inventario.historial.CamaraHistorialReglas;
 import com.bacarsa.inventario.mapper.CamaraMapper;
@@ -54,11 +55,21 @@ public class CamaraService {
         if (camara == null) {
             return null;
         }
-        CamaraDTO dto = CamaraMapper.toDTO(camara);
-        if (dto != null && dto.getPassword() != null) {
-            dto.setPassword(cryptoService.descifrar(dto.getPassword()));
+        return CamaraMapper.toDTO(camara);
+    }
+
+    /** Credenciales en claro. El acceso lo restringe a ADMINISTRADOR el RoleAuthorizationFilter. */
+    public CredencialesDTO obtenerCredenciales(String id) throws ExecutionException, InterruptedException {
+        // Sin caché: la caché es por instancia y puede traer una contraseña ya cambiada en otra.
+        Camara c = camaraRepository.findByIdSinCache(id);
+        if (c == null) {
+            return null;
         }
-        return dto;
+        if (!cryptoService.esDescifrable(c.getPassword())) {
+            return new CredencialesDTO(c.getUsuario(), null, false);
+        }
+        String password = c.getPassword() == null ? null : cryptoService.descifrar(c.getPassword());
+        return new CredencialesDTO(c.getUsuario(), password, true);
     }
 
     public List<CamaraDTO> listarTodas() throws ExecutionException, InterruptedException {
@@ -229,11 +240,17 @@ public class CamaraService {
         campos.put("puerto", dto.getPuerto());
         campos.put("tipo", blankToNull(dto.getTipo()));
         campos.put("nvrId", blankToNull(dto.getNvrId()));
-        campos.put("usuario", blankToNull(dto.getUsuario()));
-        campos.put("password", cryptoService.cifrar(blankToNull(dto.getPassword())));
-        
-        LocalDate fecha = dto.getFechaAlta() != null ? dto.getFechaAlta() : LocalDate.now();
-        campos.put("fechaAlta", fecha.toString()); 
+        // Usuario y contraseña: si no vienen, se conservan los actuales (no se borran).
+        if (blankToNull(dto.getUsuario()) != null) {
+            campos.put("usuario", dto.getUsuario().trim());
+        }
+        if (blankToNull(dto.getPassword()) != null) {
+            campos.put("password", cryptoService.cifrar(dto.getPassword().trim()));
+        }
+        // fechaAlta: solo se cambia si viene explícita; si no, se conserva la existente.
+        if (dto.getFechaAlta() != null) {
+            campos.put("fechaAlta", dto.getFechaAlta().toString());
+        }
 
         ActorHistorial actor = resolverActor(uid);
         camaraRepository.aplicarHistorial(id, (actual, ahora) ->

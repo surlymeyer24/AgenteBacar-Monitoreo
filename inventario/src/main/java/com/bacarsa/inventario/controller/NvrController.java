@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.bacarsa.inventario.dto.CamaraDTO;
 import com.bacarsa.inventario.dto.CambiarEstadoDTO;
+import com.bacarsa.inventario.dto.CredencialesDTO;
 import com.bacarsa.inventario.dto.NvrCreateDTO;
 import com.bacarsa.inventario.dto.NvrDTO;
 import com.bacarsa.inventario.services.CamaraService;
@@ -27,6 +28,8 @@ import jakarta.validation.Valid;
 @RestController
 @RequestMapping("/api/nvrs")
 public class NvrController {
+
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(NvrController.class);
 
     private final NvrService nvrService;
     private final CamaraService camaraService;
@@ -47,6 +50,18 @@ public class NvrController {
         if (dto == null) {
             return ResponseEntity.notFound().build();
         }
+        return ResponseEntity.ok(dto);
+    }
+
+    /** Credenciales en claro: solo ADMINISTRADOR (lo exige RoleAuthorizationFilter). Registra quién las pidió. */
+    @GetMapping("/{id}/credenciales")
+    public ResponseEntity<CredencialesDTO> credenciales(@PathVariable String id, HttpServletRequest request)
+            throws ExecutionException, InterruptedException {
+        CredencialesDTO dto = nvrService.obtenerCredenciales(id);
+        if (dto == null) {
+            return ResponseEntity.notFound().build();
+        }
+        LOG.info("Credenciales de NVR reveladas: id={} uid={}", id, request.getAttribute("uid"));
         return ResponseEntity.ok(dto);
     }
 

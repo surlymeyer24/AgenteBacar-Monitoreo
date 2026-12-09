@@ -72,6 +72,39 @@ public class CamaraRepository {
         return snapshotToCamara(doc);
     }
 
+    /** Lectura directa de Firestore, sin caché (la caché es por instancia y dura 180 s). */
+    public List<Camara> findAllSinCache() throws ExecutionException, InterruptedException {
+        List<Camara> result = new ArrayList<>();
+        for (QueryDocumentSnapshot doc : firestore.collection(collectionName).get().get().getDocuments()) {
+            result.add(snapshotToCamara(doc));
+        }
+        return result;
+    }
+
+    /** Lectura directa de Firestore, sin caché. */
+    public Camara findByIdSinCache(String id) throws ExecutionException, InterruptedException {
+        DocumentSnapshot doc = firestore.collection(collectionName).document(id).get().get();
+        return doc.exists() ? snapshotToCamara(doc) : null;
+    }
+
+    /**
+     * Reemplaza {@code password} solo si en Firestore sigue valiendo {@code esperado}
+     * (transacción). Devuelve false si cambió mientras tanto o el documento no existe.
+     */
+    @CacheEvict(value = "camaras", allEntries = true)
+    public boolean reemplazarPasswordSiIgual(String id, String esperado, String nuevo)
+            throws ExecutionException, InterruptedException {
+        DocumentReference ref = firestore.collection(collectionName).document(id);
+        return firestore.runTransaction(transaction -> {
+            DocumentSnapshot doc = transaction.get(ref).get();
+            if (!doc.exists() || !java.util.Objects.equals(doc.getString("password"), esperado)) {
+                return false;
+            }
+            transaction.update(ref, "password", nuevo);
+            return true;
+        }).get();
+    }
+
     @CacheEvict(value = "camaras", allEntries = true)
     public String create(Camara camara) throws ExecutionException, InterruptedException {
         DocumentReference ref = firestore.collection(collectionName).document();

@@ -8,6 +8,7 @@ import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 
+import com.bacarsa.inventario.dto.CredencialesDTO;
 import com.bacarsa.inventario.dto.NvrCreateDTO;
 import com.bacarsa.inventario.dto.NvrDTO;
 import com.bacarsa.inventario.dto.NvrMapper;
@@ -37,11 +38,21 @@ public class NvrService {
 
     private NvrDTO aDto(Nvr n) {
         if (n == null) return null;
-        NvrDTO dto = NvrMapper.toDTO(n);
-        if (dto != null && dto.getPassword() != null) {
-            dto.setPassword(cryptoService.descifrar(dto.getPassword()));
+        return NvrMapper.toDTO(n);
+    }
+
+    /** Credenciales en claro. El acceso lo restringe a ADMINISTRADOR el RoleAuthorizationFilter. */
+    public CredencialesDTO obtenerCredenciales(String id) throws ExecutionException, InterruptedException {
+        // Sin caché: la caché es por instancia y puede traer una contraseña ya cambiada en otra.
+        Nvr n = nvrRepository.findByIdSinCache(id);
+        if (n == null) {
+            return null;
         }
-        return dto;
+        if (!cryptoService.esDescifrable(n.getPassword())) {
+            return new CredencialesDTO(n.getUsuario(), null, false);
+        }
+        String password = n.getPassword() == null ? null : cryptoService.descifrar(n.getPassword());
+        return new CredencialesDTO(n.getUsuario(), password, true);
     }
 
     public List<NvrDTO> listarTodas() throws ExecutionException, InterruptedException {
@@ -122,7 +133,10 @@ public class NvrService {
         campos.put("direccionIp", blankToNull(dto.getDireccionIp()));
         campos.put("puerto", dto.getPuerto());
         campos.put("descripcion", blankToNull(dto.getDescripcion()));
-        campos.put("usuario", blankToNull(dto.getUsuario()));
+        // Usuario y contraseña: si no vienen, se conservan los actuales (no se borran).
+        if (blankToNull(dto.getUsuario()) != null) {
+            campos.put("usuario", dto.getUsuario().trim());
+        }
         if (blankToNull(dto.getPassword()) != null) {
             campos.put("password", cryptoService.cifrar(dto.getPassword().trim()));
         }

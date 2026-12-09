@@ -16,7 +16,7 @@ public class NvrMapper {
         dto.setPuerto(nvr.getPuerto());
         dto.setDescripcion(nvr.getDescripcion());
         dto.setUsuario(nvr.getUsuario());
-        dto.setPassword(nvr.getPassword());
+        dto.setTienePassword(nvr.getPassword() != null && !nvr.getPassword().isBlank());
         dto.setEstado(nvr.getEstado());
         dto.setHistorial(HistorialLectura.aDtoOrdenado(nvr.getHistorial()));
         return dto;
