@@ -13,6 +13,13 @@ function labelText(label) {
   return String(label);
 }
 
+function normalizarBusqueda(texto) {
+  return String(texto ?? '')
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase();
+}
+
 function optionsFromChildren(children) {
   return Children.toArray(children)
     .filter(isValidElement)
@@ -38,6 +45,7 @@ function normalizeOptions(options, children) {
 /**
  * Select con panel desplegable custom (el menú nativo no se puede estilizar bien).
  * API: value + onChange(string). Opcional name/required para forms.
+ * searchable: agrega un buscador arriba del panel (filtra por label, sin acentos).
  */
 export default function FriendlySelect({
   id,
@@ -54,6 +62,9 @@ export default function FriendlySelect({
   triggerClassName = '',
   minWidth = 'auto',
   variant = 'field', // 'field' | 'filter'
+  searchable = false,
+  searchPlaceholder = 'Buscar…',
+  menuMinWidth = 160,
 }) {
   const autoId = useId();
   const selectId = id || autoId;
@@ -61,12 +72,19 @@ export default function FriendlySelect({
   const rootRef = useRef(null);
   const triggerRef = useRef(null);
   const listRef = useRef(null);
+  const searchRef = useRef(null);
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(-1);
   const [menuStyle, setMenuStyle] = useState(null);
+  const [query, setQuery] = useState('');
 
   const items = useMemo(() => normalizeOptions(options, children), [options, children]);
   const selected = items.find((o) => o.value === String(value ?? '')) ?? null;
+  const visibles = useMemo(() => {
+    const q = normalizarBusqueda(query).trim();
+    if (!searchable || !q) return items;
+    return items.filter((o) => normalizarBusqueda(o.label).includes(q));
+  }, [items, query, searchable]);
   const display = selected?.label ?? placeholder;
 
   const updateMenuPosition = useCallback(() => {
@@ -81,13 +99,13 @@ export default function FriendlySelect({
     setMenuStyle({
       position: 'fixed',
       left: rect.left,
-      width: Math.max(rect.width, 160),
+      width: Math.max(rect.width, menuMinWidth),
       top: openUp ? undefined : rect.bottom + 6,
       bottom: openUp ? window.innerHeight - rect.top + 6 : undefined,
       maxHeight: Math.max(120, height),
       zIndex: 10000,
     });
-  }, []);
+  }, [menuMinWidth]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -114,11 +132,16 @@ export default function FriendlySelect({
 
   useEffect(() => {
     if (!open) return;
-    const idx = items.findIndex((o) => o.value === String(value ?? ''));
-    setHighlight(idx >= 0 ? idx : items.findIndex((o) => !o.disabled));
-    // Focus list for keyboard nav
-    requestAnimationFrame(() => listRef.current?.focus());
-  }, [open, items, value]);
+    const idx = visibles.findIndex((o) => o.value === String(value ?? ''));
+    setHighlight(idx >= 0 ? idx : visibles.findIndex((o) => !o.disabled));
+    // Focus list (o el buscador) for keyboard nav
+    requestAnimationFrame(() => (searchable ? searchRef : listRef).current?.focus());
+  }, [open, visibles, value, searchable]);
+
+  function setOpenLimpio(next) {
+    setQuery('');
+    setOpen(next);
+  }
 
   function commit(nextValue) {
     onChange?.(nextValue);
@@ -130,7 +153,7 @@ export default function FriendlySelect({
     if (disabled) return;
     if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      setOpen(true);
+      setOpenLimpio(true);
     }
   }
 
@@ -141,13 +164,15 @@ export default function FriendlySelect({
       triggerRef.current?.focus();
       return;
     }
+    // En el buscador, el espacio se escribe.
+    if (e.key === ' ' && searchable) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setHighlight((h) => {
         let i = h;
-        for (let n = 0; n < items.length; n += 1) {
-          i = (i + 1) % items.length;
-          if (!items[i]?.disabled) return i;
+        for (let n = 0; n < visibles.length; n += 1) {
+          i = (i + 1) % visibles.length;
+          if (!visibles[i]?.disabled) return i;
         }
         return h;
       });
@@ -157,9 +182,9 @@ export default function FriendlySelect({
       e.preventDefault();
       setHighlight((h) => {
         let i = h;
-        for (let n = 0; n < items.length; n += 1) {
-          i = (i - 1 + items.length) % items.length;
-          if (!items[i]?.disabled) return i;
+        for (let n = 0; n < visibles.length; n += 1) {
+          i = (i - 1 + visibles.length) % visibles.length;
+          if (!visibles[i]?.disabled) return i;
         }
         return h;
       });
@@ -167,7 +192,7 @@ export default function FriendlySelect({
     }
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      const opt = items[highlight];
+      const opt = visibles[highlight];
       if (opt && !opt.disabled) commit(opt.value);
     }
   }
@@ -215,7 +240,7 @@ export default function FriendlySelect({
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         aria-label={isFilter && label ? String(label) : undefined}
-        onClick={() => !disabled && setOpen((o) => !o)}
+        onClick={() => !disabled && setOpenLimpio(!open)}
         onKeyDown={onTriggerKeyDown}
         className={
           triggerClassName
@@ -250,10 +275,23 @@ export default function FriendlySelect({
             onKeyDown={onListKeyDown}
             className="friendly-select__menu m-0 p-1.5 list-none overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl outline-none"
           >
-            {items.length === 0 ? (
-              <li className="px-3 py-2.5 text-sm text-slate-400">Sin opciones</li>
+            {searchable && (
+              <li role="presentation" className="sticky top-0 z-10 bg-white pb-1.5">
+                <input
+                  ref={searchRef}
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={searchPlaceholder}
+                  aria-label={searchPlaceholder}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 outline-none focus:border-[var(--color-accent)]"
+                />
+              </li>
+            )}
+            {visibles.length === 0 ? (
+              <li className="px-3 py-2.5 text-sm text-slate-400">{query ? 'Sin resultados' : 'Sin opciones'}</li>
             ) : (
-              items.map((opt, index) => {
+              visibles.map((opt, index) => {
                 const isSelected = String(value ?? '') === opt.value;
                 const isActive = index === highlight;
                 return (
