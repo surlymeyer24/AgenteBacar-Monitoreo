@@ -9,6 +9,7 @@ import {
   Plus,
   Upload,
   Edit2,
+  Eye,
   Trash2,
   Search,
   CheckSquare,
@@ -604,6 +605,17 @@ export default function NvrsCamarasList() {
                     </span>
                     <div className="flex items-center gap-0.5 opacity-60 group-hover:opacity-100 transition-opacity">
                       <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigate(`/nvrs/${encodeURIComponent(nvr.id)}`);
+                        }}
+                        title="Ver detalle y credenciales"
+                        className="p-1 hover:text-blue-600 hover:bg-slate-100 rounded"
+                      >
+                        <Eye className="w-3 h-3" />
+                      </button>
+                      <button
                         onClick={(e) => {
                           e.stopPropagation();
                           handleOpenEditNvr(nvr);
@@ -831,6 +843,17 @@ export default function NvrsCamarasList() {
                     </div>
 
                     <div className="flex items-center gap-1 opacity-60 group-hover:opacity-100 transition-opacity">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigate(`/camaras/${encodeURIComponent(cam.id)}`);
+                        }}
+                        title="Ver detalle y credenciales"
+                        className="p-1 hover:text-blue-600 hover:bg-slate-100 rounded"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                      </button>
                       <button
                         type="button"
                         onClick={(e) => {
