@@ -33,6 +33,16 @@ export function fetchCamara(id) {
   });
 }
 
+/** Usuario y contraseña en claro (`GET /api/camaras/:id/credenciales`). Solo ADMINISTRADOR; el resto recibe 403. */
+export function fetchCredencialesCamara(id) {
+  return apiFetch(`${BASE_URL}/${encId(id)}/credenciales`).then(res => {
+    if (res.status === 403) throw new Error('Solo un administrador puede ver la contraseña');
+    if (res.status === 404) throw new Error('Cámara no encontrada');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  });
+}
+
 export function createCamara(body) {
   return apiFetch(BASE_URL, {
     method: 'POST',

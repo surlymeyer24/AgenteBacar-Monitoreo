@@ -65,6 +65,12 @@ public class RoleAuthorizationFilter extends OncePerRequestFilter {
             return;
         }
 
+        // Credenciales en claro de NVR/cámaras: solo ADMINISTRADOR, incluso en GET.
+        if (isCredencialesPath(path)) {
+            response.sendError(HttpServletResponse.SC_FORBIDDEN, "Requiere rol de administrador");
+            return;
+        }
+
         if (rol == Rol.VISUALIZADOR) {
             if (isUsuarioManagementPath(path)) {
                 response.sendError(HttpServletResponse.SC_FORBIDDEN, "Requiere rol de administrador");
@@ -97,6 +103,10 @@ public class RoleAuthorizationFilter extends OncePerRequestFilter {
 
     private static boolean isReadMethod(String method) {
         return READ_METHODS.contains(method.toUpperCase());
+    }
+
+    static boolean isCredencialesPath(String path) {
+        return path.matches("^/api/(nvrs|camaras)/[^/]+/credenciales/?$");
     }
 
     private static boolean isAdminPath(String path) {

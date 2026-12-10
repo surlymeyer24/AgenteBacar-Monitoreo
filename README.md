@@ -682,9 +682,15 @@ gcloud run deploy inventario-api `
   --max-instances 20 `
   --concurrency 80 `
   --timeout 300 `
-  --set-secrets "/workspace/auth/serviceAccountKey.json=firebase-service-account:latest" `
+  --set-secrets "/workspace/auth/serviceAccountKey.json=firebase-service-account:latest,APP_CRYPTO_SECRET_KEY=crypto-key:latest" `
   --cpu-boost
 ```
+
+**Clave de cifrado de credenciales (NVR y cámaras).** `APP_CRYPTO_SECRET_KEY` es obligatoria: sin ella el backend no arranca (no hay valor por defecto). En producción va en Secret Manager (`crypto-key`), nunca en `env-prod.yaml`. En local, definila en tu entorno antes de `spring-boot:run`.
+
+> ⚠️ **El primer deploy con `crypto-key` exige también `APP_CRYPTO_OLD_SECRET_KEY` (la clave con la que están cifrados hoy los datos) y la migración de abajo.** Con la clave nueva y sin la anterior, las contraseñas `ENC:` existentes quedan ilegibles hasta migrar. Antes de ese deploy, `crypto-key` tiene que existir en Secret Manager o la revisión no arranca. Mientras corre la migración, dejá `--max-instances 1` y que nadie edite NVR ni cámaras.
+
+Para rotarla: se agrega `APP_CRYPTO_OLD_SECRET_KEY` (la clave anterior) y `APP_MIGRATION_RECIFRAR_CREDENCIALES_ENABLED=true`, se corre `POST /api/admin/migracion/recifrar-credenciales` (`dryRun=true` por defecto; con `?dryRun=false` escribe) hasta que una segunda corrida dé 0 recifrados y 0 fallidos, y se redeploya sin la clave anterior ni el flag.
 
 ### Firestore Rules
 
@@ -1192,4 +1198,5 @@ A partir del módulo consolidado de **Periféricos** (`PerifericosTodosList.jsx`
   - Almacenamiento seguro en base de datos con formato `ENC:<base64(iv + ciphertext + auth_tag)>`.
   - Integrado de forma transparente en `CamaraService.java` y `NvrService.java` para `crear` y `update`.
   - Entrega segura en DTOs con descifrado al vuelo y fallback retrocompatible para contraseñas en texto plano legacy.
-  - Clave simétrica configurable vía `app.security.crypto.secret-key` / `APP_CRYPTO_SECRET_KEY`.
+  - Clave simétrica **obligatoria** vía `app.security.crypto.secret-key` / `APP_CRYPTO_SECRET_KEY` (sin valor por defecto: sin ella el backend no arranca). Rotación con `APP_CRYPTO_OLD_SECRET_KEY` y la migración `recifrar-credenciales` (ver sección 27).
+  - Los DTOs de NVR y cámara **no** llevan la contraseña (solo `tienePassword`). La contraseña en claro se pide a `GET /api/nvrs/{id}/credenciales` o `/api/camaras/{id}/credenciales`, solo para ADMINISTRADOR, y cada pedido queda logueado (uid e id).

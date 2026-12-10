@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { HardDrive, Plus } from 'lucide-react';
-import { fetchNvr, fetchCamarasPorNvr, fetchNvrs, actualizarNvr } from '../api/nvrApi';
+import { fetchNvr, fetchCamarasPorNvr, fetchNvrs, actualizarNvr, fetchCredencialesNvr } from '../api/nvrApi';
 import { fetchCamara, createCamara, asignarNvrCamara, fetchCamaras, deleteCamara } from '../api/camaraApi';
 import {
   parseCamaraImportFile,
@@ -17,6 +17,7 @@ import DetailOverlayShell, {
 } from '../components/DetailOverlayShell';
 import { fmtFechaAlta } from '../components/DetailInfraHelpers';
 import WriteGate from '../components/WriteGate';
+import { usePermisos } from '../hooks/usePermisos';
 import { useCatalogo, labelDeCatalogo, opcionesTextoLibre } from '../hooks/useCatalogo';
 
 function labelEstadoCam(items, raw) {
@@ -48,6 +49,7 @@ function mergeCamaraDto(prev, dto) {
 function NvrDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { esAdministrador } = usePermisos();
   const { items: estadoItems } = useCatalogo('estados_operativos');
   const { items: ubicCamItems } = useCatalogo('ubicaciones_camara');
   const [nvr, setNvr] = useState(null);
@@ -116,7 +118,7 @@ function NvrDetail() {
       puerto: nvr.puerto != null ? String(nvr.puerto) : '',
       descripcion: nvr.descripcion || '',
       usuario: nvr.usuario || '',
-      password: nvr.password || '',
+      password: '',
     });
     setEditNvrError('');
     setIsEditNvrModalOpen(true);
@@ -370,7 +372,12 @@ function NvrDetail() {
               <dd className="text-slate-800 mt-0.5 font-semibold">{nvr.usuario ?? '—'}</dd>
             </div>
             <div>
-              <CredentialsDisplay label="Contraseña" value={nvr.password} />
+              <CredentialsDisplay
+                key={`${nvr.id}:${nvr.historial?.length ?? 0}`}
+                label="Contraseña"
+                tienePassword={nvr.tienePassword}
+                onRevelar={esAdministrador ? () => fetchCredencialesNvr(nvr.id) : undefined}
+              />
             </div>
           </dl>
         </DetailSection>
@@ -609,7 +616,7 @@ function NvrDetail() {
           { name: 'direccionIp', label: 'Dirección IP', type: 'text' },
           { name: 'puerto', label: 'Puerto', type: 'number' },
           { name: 'usuario', label: 'Usuario', type: 'text', placeholder: 'Admin NVR' },
-          { name: 'password', label: 'Contraseña', type: 'password', placeholder: '••••••••' },
+          { name: 'password', label: 'Contraseña', type: 'password', placeholder: nvr?.tienePassword ? 'Dejar vacío para no cambiarla' : '••••••••' },
           { name: 'descripcion', label: 'Descripción / Notas', type: 'textarea', fullWidth: true },
         ]}
       />

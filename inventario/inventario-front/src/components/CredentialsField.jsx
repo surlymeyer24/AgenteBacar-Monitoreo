@@ -1,10 +1,44 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Eye, EyeOff, Lock } from 'lucide-react';
 
-/** Campo de credencial con máscara y botón mostrar/ocultar. */
-export function CredentialsDisplay({ label = 'Contraseña', value }) {
-  const [visible, setVisible] = useState(false);
-  const hasValue = value != null && String(value).length > 0;
+const OCULTAR_TRAS_MS = 15000;
+
+/**
+ * Contraseña enmascarada. La API nunca la envía en los listados/detalle: solo informa `tienePassword`.
+ * `onRevelar` (async, devuelve la contraseña) se pasa únicamente si el usuario es administrador;
+ * sin él no hay botón de revelar. Al revelar se oculta sola a los 15 s.
+ */
+export function CredentialsDisplay({ label = 'Contraseña', tienePassword, onRevelar }) {
+  const [valor, setValor] = useState(null);
+  const [cargando, setCargando] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (valor == null) return undefined;
+    const t = setTimeout(() => setValor(null), OCULTAR_TRAS_MS);
+    return () => clearTimeout(t);
+  }, [valor]);
+
+  const alternar = async () => {
+    if (valor != null) {
+      setValor(null);
+      return;
+    }
+    setError('');
+    setCargando(true);
+    try {
+      const cred = await onRevelar();
+      if (cred?.descifrable === false) {
+        setError('No se pudo descifrar: la clave de cifrado cambió o el dato está dañado');
+        return;
+      }
+      setValor(cred?.password ?? '');
+    } catch (e) {
+      setError(e?.message || 'No se pudo obtener la contraseña');
+    } finally {
+      setCargando(false);
+    }
+  };
 
   return (
     <div className="space-y-1">
@@ -13,19 +47,23 @@ export function CredentialsDisplay({ label = 'Contraseña', value }) {
         {label}
       </dt>
       <dd className="flex items-center gap-2">
-        {hasValue ? (
+        {tienePassword ? (
           <>
             <span className="font-mono text-sm text-slate-800">
-              {visible ? value : '••••••••'}
+              {valor != null ? valor : '••••••••'}
             </span>
-            <button
-              type="button"
-              onClick={() => setVisible(v => !v)}
-              className="p-1 rounded hover:bg-slate-100 text-slate-500"
-              title={visible ? 'Ocultar' : 'Mostrar'}
-            >
-              {visible ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            </button>
+            {onRevelar && (
+              <button
+                type="button"
+                onClick={alternar}
+                disabled={cargando}
+                className="p-1 rounded hover:bg-slate-100 text-slate-500 disabled:opacity-50"
+                title={valor != null ? 'Ocultar' : 'Revelar (solo administrador)'}
+              >
+                {valor != null ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            )}
+            {error && <span className="text-xs text-red-600">{error}</span>}
           </>
         ) : (
           <span className="text-slate-400">—</span>

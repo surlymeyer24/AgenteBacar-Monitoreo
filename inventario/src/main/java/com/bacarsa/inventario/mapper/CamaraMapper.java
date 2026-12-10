@@ -44,7 +44,7 @@ public class CamaraMapper {
         dto.setHistorialEstados(CambioEstadoMapper.toDTOList(camara.getHistorialEstados()));
         dto.setNvrId(camara.getNvrId());
         dto.setUsuario(camara.getUsuario());
-        dto.setPassword(camara.getPassword());
+        dto.setTienePassword(camara.getPassword() != null && !camara.getPassword().isBlank());
         dto.setHistorial(com.bacarsa.inventario.historial.HistorialLectura.aDtoOrdenado(camara.getHistorial()));
         return dto;
     }

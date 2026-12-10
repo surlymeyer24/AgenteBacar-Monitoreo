@@ -26,6 +26,7 @@ public class CamaraDTO {
     private List<CambioEstadoDTO> historialEstados;
     private String nvrId;
     private String usuario;
-    private String password;
+    /** La contraseña nunca viaja en este DTO; se pide por {@code /{id}/credenciales} (solo ADMINISTRADOR). */
+    private boolean tienePassword;
     private List<RenglonHistorialDTO> historial;
 }

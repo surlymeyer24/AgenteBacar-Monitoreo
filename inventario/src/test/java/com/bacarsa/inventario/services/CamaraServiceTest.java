@@ -1,6 +1,7 @@
 package com.bacarsa.inventario.services;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -19,6 +20,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import com.bacarsa.inventario.dto.CamaraCreateDTO;
 import com.bacarsa.inventario.dto.CamaraDTO;
@@ -69,6 +72,7 @@ class CamaraServiceTest {
             c.setUsuario((String) plan.campos().get("usuario"));
             c.setPassword((String) plan.campos().get("password"));
             when(camaraRepository.findById("CAM-PTZ-01")).thenReturn(c);
+            when(camaraRepository.findByIdSinCache("CAM-PTZ-01")).thenReturn(c);
             return null;
         }).when(camaraRepository).aplicarHistorial(eq("CAM-PTZ-01"), captor.capture());
 
@@ -84,9 +88,45 @@ class CamaraServiceTest {
         assertNotNull(passEnRepo);
         assertTrue(passEnRepo.startsWith("ENC:"));
 
-        // Al DTO entregado debe estar descifrado en texto plano
+        // El DTO entregado no lleva la contraseña; solo el endpoint de credenciales la devuelve
         assertNotNull(res);
-        assertEquals("SecretPass123", res.getPassword());
+        assertTrue(res.isTienePassword());
+        assertFalse(new ObjectMapper().writeValueAsString(res).contains("SecretPass123"));
+        assertFalse(new ObjectMapper().writeValueAsString(res).contains("\"password\""));
+        assertEquals("SecretPass123", service.obtenerCredenciales("CAM-PTZ-01").getPassword());
+        assertEquals("admin", service.obtenerCredenciales("CAM-PTZ-01").getUsuario());
+    }
+
+    @Test
+    void updateSinCredencialesNiFechaConservaLosExistentes() throws Exception {
+        Camara existente = new Camara();
+        existente.setId("CAM-01");
+        existente.setNombre("Cam 01");
+        existente.setUbicacion("Depósito");
+        existente.setUsuario("admin");
+        existente.setPassword(cryptoService.cifrar("ClaveVieja1"));
+        existente.setFechaAlta("2025-01-15");
+        when(camaraRepository.findById("CAM-01")).thenReturn(existente);
+
+        CamaraCreateDTO dto = new CamaraCreateDTO();
+        dto.setDispositivo("CAM-01");
+        dto.setNombre("Cam 01 Edit");
+        dto.setUbicacion("Depósito");
+
+        service.update("CAM-01", dto);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<BiFunction<Map<String, Object>, Timestamp, EscrituraHistorial>> captor = ArgumentCaptor.forClass(BiFunction.class);
+        verify(camaraRepository).aplicarHistorial(eq("CAM-01"), captor.capture());
+        EscrituraHistorial plan = captor.getValue().apply(
+                Map.of("nombre", "Cam 01", "ubicacion", "Depósito", "usuario", "admin",
+                        "password", existente.getPassword(), "fechaAlta", "2025-01-15"),
+                Timestamp.now());
+
+        assertFalse(plan.campos().containsKey("usuario"));
+        assertFalse(plan.campos().containsKey("password"));
+        assertFalse(plan.campos().containsKey("fechaAlta"));
+        assertEquals("Cam 01 Edit", plan.campos().get("nombre"));
     }
 
     @Test
@@ -122,7 +162,13 @@ class CamaraServiceTest {
     }
 
     @Test
-    void obtenerPorIdDescifraTextoLegacyEnClaro() throws Exception {
+    void obtenerCredencialesDeCamaraInexistenteDevuelveNull() throws Exception {
+        when(camaraRepository.findByIdSinCache("NO-EXISTE")).thenReturn(null);
+        org.junit.jupiter.api.Assertions.assertNull(service.obtenerCredenciales("NO-EXISTE"));
+    }
+
+    @Test
+    void obtenerCredencialesTomaTextoLegacyEnClaro() throws Exception {
         Camara legacy = new Camara();
         legacy.setId("CAM-LEGACY");
         legacy.setNombre("Cam Legacy");
@@ -130,10 +176,12 @@ class CamaraServiceTest {
         legacy.setPassword("PasswordEnClaroAntigua");
 
         when(camaraRepository.findById("CAM-LEGACY")).thenReturn(legacy);
+        when(camaraRepository.findByIdSinCache("CAM-LEGACY")).thenReturn(legacy);
 
         CamaraDTO dto = service.obtenerPorId("CAM-LEGACY");
 
         assertNotNull(dto);
-        assertEquals("PasswordEnClaroAntigua", dto.getPassword());
+        assertTrue(dto.isTienePassword());
+        assertEquals("PasswordEnClaroAntigua", service.obtenerCredenciales("CAM-LEGACY").getPassword());
     }
 }

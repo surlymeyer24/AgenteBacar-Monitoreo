@@ -56,6 +56,39 @@ public class NvrRepository {
         return snapshotToNvr(doc);
     }
 
+    /** Lectura directa de Firestore, sin caché (la caché es por instancia y dura 180 s). */
+    public List<Nvr> findAllSinCache() throws ExecutionException, InterruptedException {
+        List<Nvr> result = new ArrayList<>();
+        for (QueryDocumentSnapshot doc : firestore.collection(collectionName).get().get().getDocuments()) {
+            result.add(snapshotToNvr(doc));
+        }
+        return result;
+    }
+
+    /** Lectura directa de Firestore, sin caché. */
+    public Nvr findByIdSinCache(String id) throws ExecutionException, InterruptedException {
+        DocumentSnapshot doc = firestore.collection(collectionName).document(id).get().get();
+        return doc.exists() ? snapshotToNvr(doc) : null;
+    }
+
+    /**
+     * Reemplaza {@code password} solo si en Firestore sigue valiendo {@code esperado}
+     * (transacción). Devuelve false si cambió mientras tanto o el documento no existe.
+     */
+    @CacheEvict(value = "nvrs", allEntries = true)
+    public boolean reemplazarPasswordSiIgual(String id, String esperado, String nuevo)
+            throws ExecutionException, InterruptedException {
+        DocumentReference ref = firestore.collection(collectionName).document(id);
+        return firestore.runTransaction(transaction -> {
+            DocumentSnapshot doc = transaction.get(ref).get();
+            if (!doc.exists() || !java.util.Objects.equals(doc.getString("password"), esperado)) {
+                return false;
+            }
+            transaction.update(ref, "password", nuevo);
+            return true;
+        }).get();
+    }
+
     @CacheEvict(value = "nvrs", allEntries = true)
     public void guardarConId(String id, Nvr nvr) throws ExecutionException, InterruptedException {
         DocumentReference docRef = firestore.collection(collectionName).document(id);

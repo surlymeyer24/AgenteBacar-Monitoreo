@@ -15,7 +15,8 @@ public class NvrDTO {
     private Integer puerto;        // opcional; puerto de gestión HTTP/ONVIF de la NVR
     private String descripcion;    // opcional; texto libre
     private String usuario;
-    private String password;
+    /** La contraseña nunca viaja en este DTO; se pide por {@code /{id}/credenciales} (solo ADMINISTRADOR). */
+    private boolean tienePassword;
     private List<CamaraDTO> camaras;
     /** Cámaras con este {@code nvrId}; informado en listados y detalle. */
     private Integer cantidadCamaras;
