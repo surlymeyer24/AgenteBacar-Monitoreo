@@ -76,6 +76,10 @@ service cloud.firestore {
               || (data.notas_it is string && data.notas_it.size() <= 4000));
     }
 
+    // Lecturas del agente (config/agente_hw, computadoras, tareas, logs) exigen un
+    // usuario de inventario ACTIVO: con solo request.auth != null bastaba una cuenta
+    // creada por cualquiera (registro abierto) para leer la URL firmada del instalador.
+
     // -------------------------------------------------------------------------
     // config/ — cerrado salvo la lectura del doc del instalador
     // -------------------------------------------------------------------------
@@ -84,7 +88,7 @@ service cloud.firestore {
     // El front del inventario necesita leer solo config/agente_hw para mostrar
     // la versión y el link de descarga en Sistema.
     match /config/{document} {
-      allow read:  if request.auth != null && document == 'agente_hw';
+      allow read:  if esUsuarioInventarioActivo() && document == 'agente_hw';
       allow write: if false;
     }
 
@@ -92,11 +96,11 @@ service cloud.firestore {
     // computadoras/ — lectura para el dashboard, escritura solo Admin SDK
     // -------------------------------------------------------------------------
     match /computadoras/{machineId} {
-      allow read:  if request.auth != null;
+      allow read:  if esUsuarioInventarioActivo();
       allow write: if false;
 
       match /programas/{programaId} {
-        allow read:  if request.auth != null;
+        allow read:  if esUsuarioInventarioActivo();
         allow write: if false;
       }
     }
@@ -107,7 +111,7 @@ service cloud.firestore {
     // El front lee el estado de cada comando (useTareasHW). La escritura desde
     // el cliente está cerrada porque se migró a POST /api/computadoras/{uuid}/comando.
     match /tareas/{machineId} {
-      allow read:  if request.auth != null;
+      allow read:  if esUsuarioInventarioActivo();
       allow write: if false;
     }
 
@@ -115,12 +119,12 @@ service cloud.firestore {
     // Logs del agente — lectura para el dashboard, escritura solo Admin SDK
     // -------------------------------------------------------------------------
     match /logs_actualizaciones/{logId} {
-      allow read:  if request.auth != null;
+      allow read:  if esUsuarioInventarioActivo();
       allow write: if false;
     }
 
     match /logs_debug/{logId} {
-      allow read:  if request.auth != null;
+      allow read:  if esUsuarioInventarioActivo();
       allow write: if false;
     }
 
