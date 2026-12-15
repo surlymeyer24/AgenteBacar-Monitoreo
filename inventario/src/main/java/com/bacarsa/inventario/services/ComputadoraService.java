@@ -769,6 +769,10 @@ public class ComputadoraService {
                 if (cuerpo.containsKey("condicion") && cuerpo.get("condicion") != null) {
                     ficha.setCondicion(NormalizadorValoresStock.condicionFicha(String.valueOf(cuerpo.get("condicion"))));
                 }
+                if (cuerpo.containsKey("tipoEquipo")) {
+                    String te = blankToNull(cuerpo.get("tipoEquipo") != null ? String.valueOf(cuerpo.get("tipoEquipo")) : null);
+                    ficha.setTipoEquipo(te != null ? te.trim() : null);
+                }
                 // cuerpo.ubicacion es el área operativa (enum) de la PC, no la ubicación de depósito:
                 // va a ficha.area cuando la PC está asignada.
 
