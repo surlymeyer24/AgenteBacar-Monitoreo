@@ -276,6 +276,9 @@ public class ComputadoraService {
             if (dto.getComentarios() != null) {
                 ficha.setComentarios(dto.getComentarios());
             }
+            if (dto.getTipoEquipo() != null) {
+                ficha.setTipoEquipo(dto.getTipoEquipo().isBlank() ? null : dto.getTipoEquipo().trim());
+            }
             ficha.setUpdatedAt(Timestamp.now());
             stockFichaRepository.save(ficha);
         } catch (Exception ex) {
@@ -727,6 +730,7 @@ public class ComputadoraService {
                         .comentarios(vieja != null && vieja.getComentarios() != null ? vieja.getComentarios() : "")
                         .build();
             }
+            ficha.setTipoEquipo(blankToNull(tipoEquipo) != null ? tipoEquipo.trim() : null);
             ficha.setEstado(NormalizadorValoresStock.ESTADO_EN_DEPOSITO);
             ficha.setResponsableId(null);
             ficha.setResponsableNombre(null);

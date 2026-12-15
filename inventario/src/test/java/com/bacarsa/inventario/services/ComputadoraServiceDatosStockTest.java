@@ -75,6 +75,20 @@ class ComputadoraServiceDatosStockTest {
     }
 
     @Test
+    void cambiarTipoEquipoAMiniPc_seReplicaEnLaFicha() throws Exception {
+        when(unidades.usaFichas()).thenReturn(true);
+        ComputadoraStockUpdateDTO dto = new ComputadoraStockUpdateDTO();
+        dto.setTipoEquipo("mini_pc");
+
+        service.actualizarDatosStock("ag-15", dto, "uid");
+
+        ArgumentCaptor<StockFicha> cap = ArgumentCaptor.forClass(StockFicha.class);
+        verify(fichas).save(cap.capture());
+        assertEquals("mini_pc", cap.getValue().getTipoEquipo());
+        assertEquals("DESKTOP", cap.getValue().getTipo());
+    }
+
+    @Test
     void ubicacionStockDefaultDelModal_quedaComoDeposito() throws Exception {
         when(unidades.usaFichas()).thenReturn(true);
         ficha.setUbicacion("mezon_transportista");

@@ -222,7 +222,9 @@ public class StockUnidadesService {
         dto.setCodigo(ficha.getCodigoInterno());
         dto.setColeccion("stock_fichas");
         dto.setTipo(ficha.getTipo() != null ? ficha.getTipo().toLowerCase(Locale.ROOT) : "");
-        dto.setTipoEquipo(ficha.getTipo() != null ? ficha.getTipo().toLowerCase(Locale.ROOT) : "");
+        String tipoEq = ficha.getTipoEquipo() != null && !ficha.getTipoEquipo().isBlank()
+                ? ficha.getTipoEquipo() : ficha.getTipo();
+        dto.setTipoEquipo(tipoEq != null ? tipoEq.trim().toLowerCase(Locale.ROOT) : "");
         dto.setMarca(ficha.getMarca() != null ? ficha.getMarca() : "");
         dto.setModelo(ficha.getModelo() != null ? ficha.getModelo() : "");
         dto.setSerieOImei(ficha.getSerieOImei() != null ? ficha.getSerieOImei() : "");
