@@ -32,13 +32,14 @@ service cloud.firestore {
     }
 
     // Perfil en usuarios/{uid} — get() en reglas no está sujeto a estas mismas reglas.
+    // get() devuelve el documento (sin propiedad `exists`); para chequear existencia se usa exists().
     function perfilUsuario() {
       return get(/databases/$(database)/documents/usuarios/$(request.auth.uid));
     }
 
     function esUsuarioInventarioActivo() {
       return request.auth != null
-          && perfilUsuario().exists
+          && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid))
           && perfilUsuario().data.activo == true;
     }
 
