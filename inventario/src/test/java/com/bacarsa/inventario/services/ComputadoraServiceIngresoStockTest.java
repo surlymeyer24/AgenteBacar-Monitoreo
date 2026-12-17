@@ -73,6 +73,24 @@ class ComputadoraServiceIngresoStockTest {
     }
 
     @Test
+    void conTipoMiniPcGuardaTipoEquipoEnLaFicha() throws Exception {
+        when(repo.findByUuid("SURLY-PC")).thenReturn(pcSinCodigo());
+        when(unidades.usaFichas()).thenReturn(true);
+        when(fichas.findAll()).thenReturn(List.of());
+        when(unidades.leerFichas()).thenReturn(List.of());
+        IngresarStockDTO dto = new IngresarStockDTO();
+        dto.setTipoEquipo("mini_pc");
+
+        service.ingresarStock("SURLY-PC", dto, "uid");
+
+        ArgumentCaptor<StockFicha> guardada = ArgumentCaptor.forClass(StockFicha.class);
+        verify(fichas).save(guardada.capture());
+        assertEquals("PC-1", guardada.getValue().getCodigoInterno());
+        assertEquals("DESKTOP", guardada.getValue().getTipo());
+        assertEquals("mini_pc", guardada.getValue().getTipoEquipo());
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void reingresoSinCodigoEnLaPc_reutilizaElCodigoDeSuFicha() throws Exception {
         when(repo.findByUuid("SURLY-PC")).thenReturn(pcSinCodigo());
