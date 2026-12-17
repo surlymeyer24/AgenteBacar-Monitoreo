@@ -1,0 +1,1 @@
+import{fn as e}from"./vendor-Cvok_oM9.js";import t from"./RoutersSwitchesList-D-zEx_yJ.js";var n=e();function r(){return(0,n.jsx)(t,{defaultTab:`access-point`})}export{r as default};

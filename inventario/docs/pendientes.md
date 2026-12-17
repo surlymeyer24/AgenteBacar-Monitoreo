@@ -1,7 +1,7 @@
 # Pendientes — CyberWatch / MiniAgente-Inventario
 
 Documento de seguimiento de funcionalidades pendientes.  
-Última actualización: 2026-12-09.
+Última actualización: 2026-12-17.
 
 ---
 
@@ -399,8 +399,8 @@ Fuentes: `docs/auditorias/2026-11-27-auditoria.md` (los IDs remiten a ese inform
 
 ### Seguridad (2026-11-27), prioridad máxima
 
-- [x] **I-C1 Contraseñas de NVR y cámaras descifradas en `GET /api/nvrs` y `/api/camaras`.** Resuelto en código el 2026-12-09 (commit `66c066d`, rama `fix/credenciales-nvr-camaras-ocultas`, sin push ni deploy): los DTOs ya no llevan `password` y la contraseña en claro se pide a `/{id}/credenciales`, solo ADMINISTRADOR. Ver la sección "Seguridad de credenciales" más abajo.
-- [~] **I-C2 Clave AES con valor por defecto commiteado** (estaba en `application.properties:48` y `CredencialCryptoService:35`; el informe decía `:46`). Resuelto en código el 2026-12-09 (mismo commit): clave obligatoria, clave anterior opcional y migración `recifrar-credenciales`. **Falta la operación en prod**: pre-chequeo, clave nueva en Secret Manager, deploy y migración (ver más abajo). Hasta entonces el default sigue siendo público y prod sigue cifrado con él.
+- [x] **I-C1 Contraseñas de NVR y cámaras descifradas en `GET /api/nvrs` y `/api/camaras`.** Resuelto y deployado en prod el 2026-12-10 (commit `66c066d`, PR #27 a `dev` y #28 a `main`): los DTOs ya no llevan `password` y la contraseña en claro se pide a `/{id}/credenciales`, solo ADMINISTRADOR. Ver la sección "Seguridad de credenciales" más abajo.
+- [x] **I-C2 Clave AES con valor por defecto commiteado** (estaba en `application.properties:48` y `CredencialCryptoService:35`; el informe decía `:46`). Resuelto y deployado en prod el 2026-12-10 (mismo commit): clave obligatoria desde Secret Manager (`crypto-key`), clave anterior opcional y migración `recifrar-credenciales`. En prod no había ninguna credencial guardada, así que la rotación no tuvo datos que re-cifrar. El literal viejo sigue en el historial de git del repo (que es público), pero ya no protege nada.
 - [x] **A8 Reglas de `stock_fichas` y `movimientos_stock`**: ahora tienen `write: if false` (PR3 `7e761c5`, 2026-12-03). **Falta deployar las reglas.**
 - [ ] **M6/M7 Lecturas abiertas a cualquier autenticado** (`computadoras`, `logs_*`, `tareas`). Verificar si la function `validarDominioCorporativo` está desplegada: no figura en `firebase.json`.
 
@@ -496,20 +496,22 @@ Contexto: plan `docs/planes/2026-12-04-stock-asignar-validaciones.md`. Lo implem
 
 ### Seguridad de credenciales NVR/cámaras (2026-12-09): I-C1, I-C2, I-C3/I-A2
 
-Contexto: plan `docs/planes/2026-12-09-seguridad-credenciales.md`. Lo implementó Claude el 2026-12-09 (Cursor sin créditos) en un solo commit, `66c066d`, rama `fix/credenciales-nvr-camaras-ocultas`. Sin push, sin PR y sin deploy. Revisión independiente: aprobado con observaciones; se corrigieron los hallazgos 1, 2, 5, 6, 7 y 10. Suite: 267 tests en verde. Se commiteó junto el PR A (ocultar y revelar) y el PR B (clave y migración) porque el código está acoplado; la separación de deploy la cubre el aviso del README.
+Contexto: plan `docs/planes/2026-12-09-seguridad-credenciales.md`. Lo implementó Claude el 2026-12-09 (Cursor sin créditos) en un solo commit, `66c066d`, rama `fix/credenciales-nvr-camaras-ocultas`: PR #27 a `dev` y #28 a `main`. Revisión independiente: aprobado con observaciones; se corrigieron los hallazgos 1, 2, 5, 6, 7 y 10. Suite: 267 tests en verde. Se commiteó junto el PR A (ocultar y revelar) y el PR B (clave y migración) porque el código está acoplado.
 
-**Operación en prod (la hace el usuario, en este orden):**
+**Operación en prod (hecha por el usuario, 2026-12-10):**
 
-- [ ] **Pre-chequeo:** ver si Cloud Run tiene `APP_CRYPTO_SECRET_KEY` (`gcloud run services describe inventario-api --region us-central1 --project devbac-42d14`, sin pegar el valor). `env-prod.yaml` no la tiene, así que lo más probable es que prod use el default público. Eso define cuál es la "clave anterior".
-- [ ] Backup de Firestore (`nvrs`, `camaras`).
-- [ ] Clave nueva (32 bytes o más, aleatoria) en Secret Manager como `crypto-key`. Nunca en `env-prod.yaml`.
-- [ ] Deploy con `APP_CRYPTO_SECRET_KEY=crypto-key:latest`, `APP_CRYPTO_OLD_SECRET_KEY` (la clave anterior) y `APP_MIGRATION_RECIFRAR_CREDENCIALES_ENABLED=true`, con `--max-instances 1` y sin ediciones de NVR/cámaras durante la migración. **Sin la clave anterior, las contraseñas existentes quedan ilegibles hasta migrar.**
-- [ ] `POST /api/admin/migracion/recifrar-credenciales` en dry-run; revisar conteos y `fallidos`; correr real (`?dryRun=false`); correr de nuevo hasta 0 recifrados y 0 fallidos.
-- [ ] Probar "Revelar" como ADMIN en pantalla.
-- [ ] Redeploy sin `OLD_SECRET_KEY` y sin el flag, y volver `--max-instances` a lo normal.
-- [ ] **Decisión operativa:** la clave estuvo en el historial de git, así que las contraseñas reales de cámaras y NVR pueden haberse visto. Evaluar cambiarlas en los equipos.
+- [x] **Pre-chequeo:** Cloud Run no tenía `APP_CRYPTO_SECRET_KEY`, así que prod usaba el default público del repo como clave.
+- [x] Backup de `nvrs` y `camaras` como JSON local en `D:\Backups\firestore\credenciales-2026-12-10` (volcado por la API REST de Firestore, sin Storage). **Sin credenciales adentro** (ver abajo): se puede borrar.
+- [x] Clave nueva en Secret Manager como `crypto-key`, con permiso para la cuenta de Compute que usa Cloud Run; copia en el gestor de contraseñas del usuario.
+- [x] Deploy de rotación (`--update-secrets` y `--update-env-vars` con la clave anterior y el flag de migración, `--max-instances 1`) y redeploy limpio (`--remove-env-vars` y `--max-instances 20`, revisión `inventario-api-00123-t2l`). Quedó sin `APP_CRYPTO_OLD_SECRET_KEY` ni el flag de migración. No se registró el resultado de la migración, pero no había datos que migrar.
+- [x] **Hallazgo de datos:** ningún NVR (6) ni cámara tiene credenciales guardadas: todos con `tienePassword: false` y `usuario: null`, y con `historial` vacío (nunca editados). Probablemente vienen de la importación de abril, que no trae usuario ni contraseña. Por eso la rotación no re-cifró nada.
+- [x] **Decisión operativa retirada:** "evaluar cambiar las contraseñas reales de los equipos" ya no aplica; no había ninguna guardada en el sistema.
 
-**Verificación manual pendiente (el front no tiene tests):** con VISUALIZADOR, `GET /api/nvrs` sin `password` y `/credenciales` da 403; con ADMIN, "Revelar" muestra la clave correcta; editar una cámara desde `/camaras` y desde el detalle sin tocar credenciales conserva usuario, contraseña y `fechaAlta`; cambiar la contraseña la deja como `ENC:` en Firestore.
+**Interfaz de detalle (2026-12-10):** tocar una card en `/camaras` y `/nvrs` solo la selecciona, y el detalle (donde están usuario, contraseña y "Revelar") no era accesible desde el listado. Se agregó un botón con ojo en cada card (PR #29 a `dev`, #30 a `main`, `acbdf05`). El formulario de edición del listado sigue sin campos de credenciales: se cargan desde el detalle, con "Editar".
+
+- [ ] **Deploy del front con el ojito** (`npm run deploy:hosting` desde `inventario-front`): confirmar que está hecho, con `Ctrl+F5` por el service worker.
+
+**Verificación manual pendiente (el front no tiene tests):** nadie cargó todavía una credencial desde la interfaz, así que el flujo completo está sin probar en prod. Cargar usuario y contraseña en un NVR o cámara desde el detalle con "Editar"; verificar que queda `••••••••`, que el ojito de revelar la muestra (solo ADMIN), que en Firestore queda como `ENC:`, y que editar sin tocar credenciales no las borra ni cambia `fechaAlta`. Con VISUALIZADOR: `GET /api/nvrs` sin `password` y `/credenciales` da 403.
 
 **Menores del revisor que quedaron abiertos:**
 
@@ -520,6 +522,29 @@ Contexto: plan `docs/planes/2026-12-09-seguridad-credenciales.md`. Lo implement�
 - [ ] **Riesgo que sigue abierto:** el rol por defecto VISUALIZADOR para cualquier cuenta Firebase sin documento en `usuarios`. Ya no ve credenciales, pero sigue leyendo el resto (M6/M7).
 - [ ] **`inventario/CLAUDE.md` §3** dice que el paquete `security` está "(reservado)", pero tiene tres clases en uso.
 - [ ] **I-M1** (cambio de password falso en el historial): se atenúa solo porque el front ya no reenvía la contraseña. Verificar y cerrar.
+
+### Comandos a agentes: `fecha_comando` y botón Wazuh (2026-12-17)
+
+Contexto: plan `docs/planes/2026-12-17-comando-fecha-comando.md`. Lo implementó Claude el 2026-12-17 a pedido del usuario, sin commit, en la rama `fix/comando-fecha-comando` (worktree desde `dev`). Revisión independiente: aprobado con observaciones.
+
+- [x] **`fecha_comando` en `tareas/<uuid>`:** `enviarComando` y `enviarComandoMasivo` escriben `FieldValue.serverTimestamp()` junto con `comando`, para que el agente deje de descartar el Update como `REPLAY_DESCARTADO`. Test: `ComputadoraRepositoryComandoTest` (2 tests; fallan sin el fix) (2026-12-17).
+- [x] **Botón Wazuh** (`ACTUALIZAR_INSTALADOR`) individual y por lote en `System.jsx`, con confirm que avisa de `config/instalador.activo = true` (2026-12-17).
+- [ ] **Prueba manual con el agente real:** apretar Update en una PC de prueba y ver que `tareas/<uuid>.fecha_comando` queda como Timestamp con la hora actual y que el agente ya no loguea `REPLAY_DESCARTADO`. Repetir con lote de 2 PCs.
+- [ ] **Confirmar contra el agente C#** (repo aparte) que espera `fecha_comando` como Timestamp de Firestore (se asumió) y que tiene handler para `ACTUALIZAR_INSTALADOR` y lee `config/instalador.activo`. `RESETEAR_ID` y `ACTUALIZAR_DATOS` también pasan a llevar `fecha_comando`.
+- [ ] **Probar los botones Wazuh en el navegador** (Network: body de `comando-masivo` con `ACTUALIZAR_INSTALADOR`). El front no tiene tests.
+- [ ] **Rebuild de `inventario/public` arrastra el front de dev sin compilar** (último build commiteado `169204c`, 2026-11-13; hay cambios de front posteriores como `66c066d` y `acbdf05` y un chunk `horarioUso-*.js`). Al commitear, dejarlo en commit aparte y avisar en el PR; confirmar que ese front y su backend están validados en prod.
+- [ ] **Un comando nuevo pisa a uno pendiente:** hay un solo `comando` por PC con merge, gana el último que escribe (por ejemplo Update y enseguida Wazuh en lote). Paliativo barato: deshabilitar los tres botones de lote con el OR de sus flags. Diseño de fondo: cola de comandos.
+- [ ] **Menores:** los botones de lote Update y Wazuh comparten el estado de mensaje (`errorAgenteSeleccion`/`okAgenteSeleccion`); `core.autocrlf` mete cambios de fin de línea en `manifest.webmanifest`, `workbox-*.js` y revisiones de `sw.js` del rebuild.
+- [x] **Filtro por área en "Comandos a Máquinas"** (`System.jsx`, 2026-12-17): select "Área" con el catálogo `ubicaciones_computadora` (respaldo: enum `UBICACIONES_COMPUTADORA`, más cualquier ubicación presente en las PCs). Usa el campo `ubicacion` del doc de `computadoras` (ahora lo expone `useComputadorasHW`). El área se muestra junto al UUID de cada PC. Dos correcciones atadas: la selección solo cuenta PCs visibles con los filtros (antes una PC oculta seguía recibiendo el lote) y "Forzar Lectura General" manda solo a las filtradas (antes mandaba a todas aunque el confirm dijera "listadas").
+- [ ] **Probar el filtro por área en el navegador:** elegir un área, "Seleccionar Todas", y verificar en Network que `comando-masivo` lleva solo los UUID de esa área. Sin probar: el front no tiene tests y requiere backend y login.
+- [ ] **Filtro por área, revisión (aprobado con observaciones):**
+  - [x] **`SEGURIDADPRIVAD` legacy (corregido 2026-12-17):** `useComputadorasHW` lee Firestore sin pasar por `Ubicacion.normalizar` del backend, así que el select duplicaba "Seguridad Privada" y las PCs con el valor viejo quedaban fuera del filtro y del lote. `System.jsx` ahora normaliza con `codigoCatalogoDesdeValor(v).toUpperCase()` (helper `ubicacionNormalizada`) antes de comparar y de armar las opciones. Chequeado con node sobre el helper; sin prueba en navegador. Sigue abierto dimensionar cuántas PCs de prod lo tienen (`whereEqualTo("ubicacion","SEGURIDADPRIVAD")`).
+  - **Ubicaciones fuera del enum** (`DEPOSITO`, `STOCK`, texto libre) entran como opciones del select; el backend las pasa a `ubicacionStock`. Decisión de producto: dejarlas o filtrar los extras contra el catálogo.
+  - **Selección oculta persiste:** al cambiar el filtro, las PCs ocultas siguen marcadas y vuelven al mostrar "Todas"; "Deseleccionar" no las limpia mientras están ocultas. Opcional: podar `idsAgenteSeleccion` a `idsValidos`.
+  - **Cambio de comportamiento a mencionar en el PR:** el buscador de texto y el filtro de versión también sacan PCs del lote (antes una PC marcada y oculta igual lo recibía).
+  - **Cosmético:** el mensaje de OK (`okAgenteSeleccion`) queda visible tras cambiar el filtro. Sin tests de front para la lógica de filtro.
+- [ ] **Lint preexistente** en `useComputadorasHW.js:38` (`react-hooks/set-state-in-effect`); no es de este cambio.
+- [ ] **Test de contexto en worktrees:** `InventarioApplicationTests.contextLoads` falla sin `inventario/auth/serviceAccountKey.json` (gitignoreada). Es de entorno; en un worktree hay que copiar la clave a mano para correr la suite completa.
 
 ---
 
@@ -535,3 +560,5 @@ Contexto: plan `docs/planes/2026-12-09-seguridad-credenciales.md`. Lo implement�
 | 2026-12-07 | Plan asignar-validaciones implementado y revisado (hallazgos 1–3 corregidos); se cierra la línea base de tests rota |
 | 2026-07-07 | #4 stock marcado hecho (`/perifericos/stock`, cantidad, PCs Sin Asignar); #3 reclasificado como parcial (PCs ya tienen historial y asignaciones) |
 | 2026-12-09 | Seguridad de credenciales: I-C1 e I-C3/I-A2 cerrados en código, I-C2 cerrado en código con la operación en prod pendiente (`66c066d`, sin push ni deploy); #9 actualizado; se agregan los pendientes operativos y los menores de la revisión |
+| 2026-12-10 | Seguridad de credenciales deployada en prod (PR #27/#28): I-C1, I-C2 e I-C3/I-A2 cerrados; la operación de rotación se hizo y no había credenciales guardadas, así que se retira la decisión de cambiar contraseñas reales. Botón de ojo para abrir el detalle desde el listado (PR #29/#30). Quedan el deploy del front con el ojito y la prueba manual de cargar y revelar una credencial |
+| 2026-12-17 | Comandos a agentes: `fecha_comando` con timestamp de servidor en `tareas` (contra `REPLAY_DESCARTADO`) y botón Wazuh (`ACTUALIZAR_INSTALADOR`). Implementado y revisado, sin commit; quedan las pruebas con el agente real y los menores de la revisión. Se suma el filtro por área en la misma rama (posterior a la revisión, sin revisar) |
