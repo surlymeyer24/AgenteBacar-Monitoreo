@@ -321,6 +321,7 @@ public class VinculacionStockService {
         StockFicha ficha = StockFicha.builder()
                 .codigoInterno(codigo)
                 .tipo("NB".equals(CodigoStockPc.prefijo(tipoEquipo)) ? "NOTEBOOK" : "DESKTOP")
+                .tipoEquipo(tipoEquipo != null && !tipoEquipo.isBlank() ? tipoEquipo.trim() : null)
                 .descripcion(nvl(pc.getHostname()))
                 .marca("")
                 .modelo("")

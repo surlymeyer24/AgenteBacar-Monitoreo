@@ -28,6 +28,11 @@ public class StockFicha {
 
     private String tipo;
 
+    /** Subtipo de PC tal como viene del catálogo tipos_equipo (ej. mini_pc). Null fuera de PCs. */
+    @Getter(onMethod_ = @PropertyName("tipo_equipo"))
+    @Setter(onMethod_ = @PropertyName("tipo_equipo"))
+    private String tipoEquipo;
+
     private String descripcion;
 
     private String marca;

@@ -46,6 +46,16 @@ class StockUnidadesServiceTest {
     }
 
     @Test
+    void aDto_usaTipoEquipoDeLaFichaSiExiste() {
+        StockFicha mini = StockFicha.builder().codigoInterno("PC-7").tipo("DESKTOP").tipoEquipo("mini_pc").build();
+        StockFicha vieja = StockFicha.builder().codigoInterno("PC-8").tipo("DESKTOP").build();
+
+        assertEquals("desktop", StockUnidadesService.aDto(mini).getTipo());
+        assertEquals("mini_pc", StockUnidadesService.aDto(mini).getTipoEquipo());
+        assertEquals("desktop", StockUnidadesService.aDto(vieja).getTipoEquipo());
+    }
+
+    @Test
     void elGetNoEscribe() throws Exception {
         PerifericoManual p = item("p-1", "TEC-1", "teclado");
         when(perifericoManualRepository.findAll()).thenReturn(List.of(p));
