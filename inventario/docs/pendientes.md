@@ -1,7 +1,7 @@
 # Pendientes — CyberWatch / MiniAgente-Inventario
 
 Documento de seguimiento de funcionalidades pendientes.  
-Última actualización: 2026-12-10.
+Última actualización: 2026-12-17.
 
 ---
 
@@ -523,6 +523,29 @@ Contexto: plan `docs/planes/2026-12-09-seguridad-credenciales.md`. Lo implement�
 - [ ] **`inventario/CLAUDE.md` §3** dice que el paquete `security` está "(reservado)", pero tiene tres clases en uso.
 - [ ] **I-M1** (cambio de password falso en el historial): se atenúa solo porque el front ya no reenvía la contraseña. Verificar y cerrar.
 
+### Comandos a agentes: `fecha_comando` y botón Wazuh (2026-12-17)
+
+Contexto: plan `docs/planes/2026-12-17-comando-fecha-comando.md`. Lo implementó Claude el 2026-12-17 a pedido del usuario, sin commit, en la rama `fix/comando-fecha-comando` (worktree desde `dev`). Revisión independiente: aprobado con observaciones.
+
+- [x] **`fecha_comando` en `tareas/<uuid>`:** `enviarComando` y `enviarComandoMasivo` escriben `FieldValue.serverTimestamp()` junto con `comando`, para que el agente deje de descartar el Update como `REPLAY_DESCARTADO`. Test: `ComputadoraRepositoryComandoTest` (2 tests; fallan sin el fix) (2026-12-17).
+- [x] **Botón Wazuh** (`ACTUALIZAR_INSTALADOR`) individual y por lote en `System.jsx`, con confirm que avisa de `config/instalador.activo = true` (2026-12-17).
+- [ ] **Prueba manual con el agente real:** apretar Update en una PC de prueba y ver que `tareas/<uuid>.fecha_comando` queda como Timestamp con la hora actual y que el agente ya no loguea `REPLAY_DESCARTADO`. Repetir con lote de 2 PCs.
+- [ ] **Confirmar contra el agente C#** (repo aparte) que espera `fecha_comando` como Timestamp de Firestore (se asumió) y que tiene handler para `ACTUALIZAR_INSTALADOR` y lee `config/instalador.activo`. `RESETEAR_ID` y `ACTUALIZAR_DATOS` también pasan a llevar `fecha_comando`.
+- [ ] **Probar los botones Wazuh en el navegador** (Network: body de `comando-masivo` con `ACTUALIZAR_INSTALADOR`). El front no tiene tests.
+- [ ] **Rebuild de `inventario/public` arrastra el front de dev sin compilar** (último build commiteado `169204c`, 2026-11-13; hay cambios de front posteriores como `66c066d` y `acbdf05` y un chunk `horarioUso-*.js`). Al commitear, dejarlo en commit aparte y avisar en el PR; confirmar que ese front y su backend están validados en prod.
+- [ ] **Un comando nuevo pisa a uno pendiente:** hay un solo `comando` por PC con merge, gana el último que escribe (por ejemplo Update y enseguida Wazuh en lote). Paliativo barato: deshabilitar los tres botones de lote con el OR de sus flags. Diseño de fondo: cola de comandos.
+- [ ] **Menores:** los botones de lote Update y Wazuh comparten el estado de mensaje (`errorAgenteSeleccion`/`okAgenteSeleccion`); `core.autocrlf` mete cambios de fin de línea en `manifest.webmanifest`, `workbox-*.js` y revisiones de `sw.js` del rebuild.
+- [x] **Filtro por área en "Comandos a Máquinas"** (`System.jsx`, 2026-12-17): select "Área" con el catálogo `ubicaciones_computadora` (respaldo: enum `UBICACIONES_COMPUTADORA`, más cualquier ubicación presente en las PCs). Usa el campo `ubicacion` del doc de `computadoras` (ahora lo expone `useComputadorasHW`). El área se muestra junto al UUID de cada PC. Dos correcciones atadas: la selección solo cuenta PCs visibles con los filtros (antes una PC oculta seguía recibiendo el lote) y "Forzar Lectura General" manda solo a las filtradas (antes mandaba a todas aunque el confirm dijera "listadas").
+- [ ] **Probar el filtro por área en el navegador:** elegir un área, "Seleccionar Todas", y verificar en Network que `comando-masivo` lleva solo los UUID de esa área. Sin probar: el front no tiene tests y requiere backend y login.
+- [ ] **Filtro por área, revisión (aprobado con observaciones):**
+  - [x] **`SEGURIDADPRIVAD` legacy (corregido 2026-12-17):** `useComputadorasHW` lee Firestore sin pasar por `Ubicacion.normalizar` del backend, así que el select duplicaba "Seguridad Privada" y las PCs con el valor viejo quedaban fuera del filtro y del lote. `System.jsx` ahora normaliza con `codigoCatalogoDesdeValor(v).toUpperCase()` (helper `ubicacionNormalizada`) antes de comparar y de armar las opciones. Chequeado con node sobre el helper; sin prueba en navegador. Sigue abierto dimensionar cuántas PCs de prod lo tienen (`whereEqualTo("ubicacion","SEGURIDADPRIVAD")`).
+  - **Ubicaciones fuera del enum** (`DEPOSITO`, `STOCK`, texto libre) entran como opciones del select; el backend las pasa a `ubicacionStock`. Decisión de producto: dejarlas o filtrar los extras contra el catálogo.
+  - **Selección oculta persiste:** al cambiar el filtro, las PCs ocultas siguen marcadas y vuelven al mostrar "Todas"; "Deseleccionar" no las limpia mientras están ocultas. Opcional: podar `idsAgenteSeleccion` a `idsValidos`.
+  - **Cambio de comportamiento a mencionar en el PR:** el buscador de texto y el filtro de versión también sacan PCs del lote (antes una PC marcada y oculta igual lo recibía).
+  - **Cosmético:** el mensaje de OK (`okAgenteSeleccion`) queda visible tras cambiar el filtro. Sin tests de front para la lógica de filtro.
+- [ ] **Lint preexistente** en `useComputadorasHW.js:38` (`react-hooks/set-state-in-effect`); no es de este cambio.
+- [ ] **Test de contexto en worktrees:** `InventarioApplicationTests.contextLoads` falla sin `inventario/auth/serviceAccountKey.json` (gitignoreada). Es de entorno; en un worktree hay que copiar la clave a mano para correr la suite completa.
+
 ---
 
 ## Changelog de este documento
@@ -538,3 +561,4 @@ Contexto: plan `docs/planes/2026-12-09-seguridad-credenciales.md`. Lo implement�
 | 2026-07-07 | #4 stock marcado hecho (`/perifericos/stock`, cantidad, PCs Sin Asignar); #3 reclasificado como parcial (PCs ya tienen historial y asignaciones) |
 | 2026-12-09 | Seguridad de credenciales: I-C1 e I-C3/I-A2 cerrados en código, I-C2 cerrado en código con la operación en prod pendiente (`66c066d`, sin push ni deploy); #9 actualizado; se agregan los pendientes operativos y los menores de la revisión |
 | 2026-12-10 | Seguridad de credenciales deployada en prod (PR #27/#28): I-C1, I-C2 e I-C3/I-A2 cerrados; la operación de rotación se hizo y no había credenciales guardadas, así que se retira la decisión de cambiar contraseñas reales. Botón de ojo para abrir el detalle desde el listado (PR #29/#30). Quedan el deploy del front con el ojito y la prueba manual de cargar y revelar una credencial |
+| 2026-12-17 | Comandos a agentes: `fecha_comando` con timestamp de servidor en `tareas` (contra `REPLAY_DESCARTADO`) y botón Wazuh (`ACTUALIZAR_INSTALADOR`). Implementado y revisado, sin commit; quedan las pruebas con el agente real y los menores de la revisión. Se suma el filtro por área en la misma rama (posterior a la revisión, sin revisar) |
