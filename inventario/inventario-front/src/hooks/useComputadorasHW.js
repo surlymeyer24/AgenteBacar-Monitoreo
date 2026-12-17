@@ -9,6 +9,7 @@ function docToComputadora(id, data) {
   return {
     id,
     hostname: data.hostname ?? null,
+    ubicacion: data.ubicacion ?? null,
     version_agente: data.version_agente ?? null,
     version: data.version ?? null,
     estado_conexion: data.estado_conexion ?? data.estadoConexion ?? null,
