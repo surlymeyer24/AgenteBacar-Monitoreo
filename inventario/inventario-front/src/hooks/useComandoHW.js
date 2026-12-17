@@ -20,7 +20,7 @@ async function mensajeErrorHttp(res) {
  * Envía un comando a múltiples PCs a través del backend (colección `tareas` en Firestore).
  *
  * @param {string[]} computadoraIds
- * @param {string} comando  "ACTUALIZAR_DATOS" | "ACTUALIZAR_AGENTE" | "RESETEAR_ID"
+ * @param {string} comando  "ACTUALIZAR_DATOS" | "ACTUALIZAR_AGENTE" | "ACTUALIZAR_INSTALADOR" | "RESETEAR_ID"
  * @returns {Promise<{ ok: boolean, enviados?: number, message?: string }>}
  */
 export async function enviarComandoAMaquinas(computadoraIds, comando) {
@@ -79,6 +79,7 @@ export function useComandoHW(computadoraId) {
   return {
     enviarActualizarDatos: () => enviar('ACTUALIZAR_DATOS'),
     enviarActualizarAgente: () => enviar('ACTUALIZAR_AGENTE'),
+    enviarActualizarInstalador: () => enviar('ACTUALIZAR_INSTALADOR'),
     sendingComando,
     sending: sendingComando !== null,
     error,

@@ -10,9 +10,13 @@ import { formatTimestamp } from '../lib/formatFirestore';
 import { EVENTO_BADGE_HW } from '../lib/comandoLogBadges';
 import { useConfigAgenteDescarga } from '../hooks/useConfigAgenteDescarga';
 import { nivelActividadSync, tituloSyncDot, syncDotInlineStyle } from '../utils/syncActividad';
-import { 
-  Cpu, Search, Settings, CloudLightning, RefreshCw, Ban, 
-  CheckSquare, Square, Trash2, Download
+import { useCatalogo, opcionesEnumCatalogo } from '../hooks/useCatalogo';
+import {
+  UBICACIONES_COMPUTADORA, labelUbicacion, coincideUbicacionFiltro, codigoCatalogoDesdeValor,
+} from '../constants/ubicaciones';
+import {
+  Cpu, Search, Settings, CloudLightning, RefreshCw, Ban,
+  CheckSquare, Square, Trash2, Download, MapPin
 } from 'lucide-react';
 
 // ─── helpers de fecha ───────────────────────────────────────────────────────
@@ -23,6 +27,13 @@ function inicioDiaLocal(iso) {
 function finDiaLocal(iso) {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(y, m - 1, d, 23, 59, 59, 999);
+}
+/**
+ * Ubicación de la PC como enum canónico (ej. SEGURIDAD_PRIVADA). Este hook lee Firestore sin pasar por
+ * `Ubicacion.normalizar` del backend, así que el valor legacy SEGURIDADPRIVAD se resuelve acá.
+ */
+function ubicacionNormalizada(valor) {
+  return codigoCatalogoDesdeValor(valor).toUpperCase();
 }
 function versionInstaladaTexto(c) {
   const v = c.version_agente ?? c.version;
@@ -42,8 +53,8 @@ function coincideVersionTexto(needleRaw, versionStr) {
 }
 
 // ─── sub-componente: fila de nodo con comandos individuales ──────────────────
-function NodoComando({ computadora, computadoraId, hostname, versionLabel, seleccionada, onToggleSeleccion, versionEtiqueta }) {
-  const { enviarActualizarDatos, enviarActualizarAgente, sendingComando, sending, error, okMsg } = useComandoHW(computadoraId);
+function NodoComando({ computadora, computadoraId, hostname, versionLabel, areaLabel, seleccionada, onToggleSeleccion, versionEtiqueta }) {
+  const { enviarActualizarDatos, enviarActualizarAgente, enviarActualizarInstalador, sendingComando, sending, error, okMsg } = useComandoHW(computadoraId);
   const [enviandoReset, setEnviandoReset] = useState(false);
   const [errorReset, setErrorReset] = useState(null);
   const [okReset, setOkReset] = useState(null);
@@ -57,6 +68,15 @@ function NodoComando({ computadora, computadoraId, hostname, versionLabel, selec
       `El agente descargará e instalará la versión ${etiqueta}.`,
     )) return;
     await enviarActualizarAgente();
+  }
+
+  async function handleActualizarInstalador(e) {
+    e.stopPropagation();
+    if (!window.confirm(
+      `¿Enviar ACTUALIZAR_INSTALADOR a ${hostname || computadoraId}?\n\n` +
+      'El agente ejecutará el instalador de Wazuh. Requiere config/instalador.activo = true; si está desactivado, el agente lo ignora.',
+    )) return;
+    await enviarActualizarInstalador();
   }
 
   async function handleResetUuid(e) {
@@ -111,6 +131,7 @@ function NodoComando({ computadora, computadoraId, hostname, versionLabel, selec
           </div>
           <div className="text-xs font-medium text-slate-400 flex items-center gap-1.5 mt-0.5 truncate">
             <span>UUID: <code className="font-mono bg-indigo-50/50 text-slate-500 p-0.5 px-1 rounded">{computadoraId}</code></span>
+            {areaLabel && <span className="text-slate-500">· {areaLabel}</span>}
           </div>
           {feedback && (
             <p className={`text-xs font-semibold mt-1 mb-0 ${feedback.ok ? 'text-emerald-600' : 'text-rose-600'}`}>
@@ -140,6 +161,15 @@ function NodoComando({ computadora, computadoraId, hostname, versionLabel, selec
           title="Actualizar agente a la versión configurada"
         >
           {sendingComando === 'ACTUALIZAR_AGENTE' ? 'Enviando…' : 'Update'}
+        </button>
+        <button
+          type="button"
+          disabled={ocupado}
+          onClick={handleActualizarInstalador}
+          className="px-3 py-1.5 text-slate-700 hover:text-indigo-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded text-xs font-black transition-colors disabled:opacity-50"
+          title="Ejecutar el instalador de Wazuh (requiere config/instalador.activo)"
+        >
+          {sendingComando === 'ACTUALIZAR_INSTALADOR' ? 'Enviando…' : 'Wazuh'}
         </button>
         <button
           type="button"
@@ -237,11 +267,14 @@ export default function System() {
   // — Comandos a máquinas —
   const [busquedaComandosMaquinas, setBusquedaComandosMaquinas] = useState('');
   const [filtroVersionComandos, setFiltroVersionComandos]       = useState('');
+  const [filtroAreaComandos, setFiltroAreaComandos]             = useState('');
+  const { items: ubicCompItems } = useCatalogo('ubicaciones_computadora');
   const [idsAgenteSeleccion, setIdsAgenteSeleccion]             = useState(() => new Set());
   const [enviandoActualizarTodas, setEnviandoActualizarTodas]   = useState(false);
   const [errorActualizarTodas, setErrorActualizarTodas]         = useState(null);
   const [enviandoAgenteSeleccion, setEnviandoAgenteSeleccion]   = useState(false);
   const [enviandoResetSeleccion, setEnviandoResetSeleccion]     = useState(false);
+  const [enviandoInstaladorSeleccion, setEnviandoInstaladorSeleccion] = useState(false);
   const [errorAgenteSeleccion, setErrorAgenteSeleccion]         = useState(null);
   const [okAgenteSeleccion, setOkAgenteSeleccion]             = useState(null);
 
@@ -249,14 +282,30 @@ export default function System() {
     computadoras.filter(c => {
       const okHost = coincideUuidHostname(busquedaComandosMaquinas, c.id, c.hostname ?? '');
       const okVer  = coincideVersionTexto(filtroVersionComandos, versionInstaladaTexto(c));
-      return okHost && okVer;
+      const okArea = coincideUbicacionFiltro(ubicacionNormalizada(c.ubicacion), filtroAreaComandos);
+      return okHost && okVer && okArea;
     }),
-  [computadoras, busquedaComandosMaquinas, filtroVersionComandos]);
+  [computadoras, busquedaComandosMaquinas, filtroVersionComandos, filtroAreaComandos]);
 
+  // Opciones del select: catálogo (o enum como respaldo) + cualquier ubicación presente en las PCs que no esté listada.
+  const opcionesArea = useMemo(() => {
+    const base = ubicCompItems.length > 0
+      ? opcionesEnumCatalogo(ubicCompItems)
+      : UBICACIONES_COMPUTADORA.map(v => ({ value: v, label: labelUbicacion(v) }));
+    const conocidas = new Set(base.map(o => o.value));
+    const extras = new Map();
+    computadoras.forEach(c => {
+      const v = ubicacionNormalizada(c.ubicacion);
+      if (v && !conocidas.has(v)) extras.set(v, labelUbicacion(v, ubicCompItems));
+    });
+    return [...base, ...[...extras].map(([value, label]) => ({ value, label }))];
+  }, [ubicCompItems, computadoras]);
+
+  // Solo cuentan como seleccionadas las PCs visibles con los filtros actuales: lo oculto no recibe comandos.
   const idsValidos = useMemo(() => {
-    const allIds = new Set(computadoras.map(c => c.id));
-    return new Set([...idsAgenteSeleccion].filter(id => allIds.has(id)));
-  }, [idsAgenteSeleccion, computadoras]);
+    const visibles = new Set(computadorasFiltradas.map(c => c.id));
+    return new Set([...idsAgenteSeleccion].filter(id => visibles.has(id)));
+  }, [idsAgenteSeleccion, computadorasFiltradas]);
 
   function toggleSeleccion(id) {
     setIdsAgenteSeleccion(prev => {
@@ -267,11 +316,12 @@ export default function System() {
   }
 
   async function handleActualizarDatosTodas() {
-    const n = computadoras.length;
+    const n = computadorasFiltradas.length;
+    if (n === 0) return;
     if (!window.confirm(`¿Enviar ACTUALIZAR_DATOS a las ${n} máquina${n !== 1 ? 's' : ''} listadas?\n\nCada agente hará una sincronización completa.`)) return;
     setErrorActualizarTodas(null);
     setEnviandoActualizarTodas(true);
-    const res = await enviarComandoAMaquinas(computadoras.map(c => c.id), 'ACTUALIZAR_DATOS');
+    const res = await enviarComandoAMaquinas(computadorasFiltradas.map(c => c.id), 'ACTUALIZAR_DATOS');
     setEnviandoActualizarTodas(false);
     if (!res.ok) setErrorActualizarTodas(res.message);
   }
@@ -287,6 +337,19 @@ export default function System() {
     setEnviandoAgenteSeleccion(false);
     if (!res.ok) setErrorAgenteSeleccion(res.message);
     else setOkAgenteSeleccion(`ACTUALIZAR_AGENTE enviado a ${res.enviados ?? ids.length} máquina(s).`);
+  }
+
+  async function handleActualizarInstaladorSeleccionadas() {
+    const ids = [...idsValidos];
+    if (ids.length === 0) return;
+    if (!window.confirm(`¿Enviar ACTUALIZAR_INSTALADOR a ${ids.length} máquina${ids.length !== 1 ? 's' : ''}?\n\nCada agente ejecutará el instalador de Wazuh. Requiere config/instalador.activo = true; si está desactivado, lo ignoran.`)) return;
+    setErrorAgenteSeleccion(null);
+    setOkAgenteSeleccion(null);
+    setEnviandoInstaladorSeleccion(true);
+    const res = await enviarComandoAMaquinas(ids, 'ACTUALIZAR_INSTALADOR');
+    setEnviandoInstaladorSeleccion(false);
+    if (!res.ok) setErrorAgenteSeleccion(res.message);
+    else setOkAgenteSeleccion(`ACTUALIZAR_INSTALADOR enviado a ${res.enviados ?? ids.length} máquina(s).`);
   }
 
   async function handleResetearUuidSeleccionadas() {
@@ -404,7 +467,7 @@ export default function System() {
 
         {/* Config & Search actions */}
         <div className="p-5 border-b border-dashed border-slate-100 bg-slate-50/50 space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="relative">
               <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none select-none">
                 <Search className="h-4 w-4 text-slate-400" />
@@ -429,6 +492,23 @@ export default function System() {
                 onChange={(e) => setFiltroVersionComandos(e.target.value)}
                 className="w-full pl-9 pr-3 py-2.5 border border-slate-250 bg-white rounded-lg text-sm placeholder-slate-400 focus:outline-none focus:border-indigo-500 shadow-sm"
               />
+            </div>
+
+            <div className="relative">
+              <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none select-none">
+                <MapPin className="h-4 w-4 text-slate-400" />
+              </span>
+              <select
+                value={filtroAreaComandos}
+                onChange={(e) => setFiltroAreaComandos(e.target.value)}
+                aria-label="Filtrar por área"
+                className="w-full pl-9 pr-3 py-2.5 border border-slate-250 bg-white rounded-lg text-sm text-slate-700 focus:outline-none focus:border-indigo-500 shadow-sm"
+              >
+                <option value="">Área: Todas</option>
+                {opcionesArea.map(o => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </select>
             </div>
           </div>
 
@@ -475,6 +555,15 @@ export default function System() {
                   className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold rounded-lg text-sm transition-colors shadow-sm disabled:opacity-50"
                 >
                   {enviandoAgenteSeleccion ? 'Procesando...' : 'Actualizar Agente'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={enviandoInstaladorSeleccion}
+                  onClick={() => void handleActualizarInstaladorSeleccionadas()}
+                  className="px-4 py-2 bg-slate-700 hover:bg-slate-800 text-white font-extrabold rounded-lg text-sm transition-colors shadow-sm disabled:opacity-50"
+                >
+                  {enviandoInstaladorSeleccion ? 'Mandando...' : 'Instalador Wazuh'}
                 </button>
 
                 <button 
@@ -534,6 +623,7 @@ export default function System() {
                   computadoraId={c.id}
                   hostname={c.hostname ?? c.id}
                   versionLabel={versionInstaladaTexto(c)}
+                  areaLabel={c.ubicacion ? labelUbicacion(c.ubicacion, ubicCompItems) : null}
                   versionEtiqueta={versionEtiqueta}
                   seleccionada={idsValidos.has(c.id)}
                   onToggleSeleccion={() => toggleSeleccion(c.id)}

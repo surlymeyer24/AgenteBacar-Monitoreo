@@ -892,13 +892,15 @@ public class ComputadoraRepository {
     }
 
     /**
-     * Escribe { comando } con merge en la colección {@code tareas}, documento id = uuid.
+     * Escribe { comando, fecha_comando } con merge en la colección {@code tareas}, documento id = uuid.
+     * {@code fecha_comando} es el timestamp del servidor: el agente lo usa para descartar replays.
      * Equivale al setDoc({ merge: true }) que antes hacía el front con el SDK cliente.
      */
     public void enviarComando(String uuid, String comando) throws ExecutionException, InterruptedException {
         DocumentReference ref = firestore.collection(tareasCollection).document(uuid);
         Map<String, Object> data = new HashMap<>();
         data.put("comando", comando);
+        data.put("fecha_comando", com.google.cloud.firestore.FieldValue.serverTimestamp());
         ref.set(data, com.google.cloud.firestore.SetOptions.merge()).get();
     }
 
@@ -910,6 +912,7 @@ public class ComputadoraRepository {
         final int LOTE = 500;
         Map<String, Object> data = new HashMap<>();
         data.put("comando", comando);
+        data.put("fecha_comando", com.google.cloud.firestore.FieldValue.serverTimestamp());
         int total = 0;
         for (int i = 0; i < uuids.size(); i += LOTE) {
             List<String> chunk = uuids.subList(i, Math.min(i + LOTE, uuids.size()));
